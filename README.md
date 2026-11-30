@@ -160,6 +160,14 @@ The CLI supports storing multiple sessions at the same time. This can be useful 
 
 The authentication provider is determined from the `metaplay-project.yaml` and thus any authentication operations are dependent on the project in the context of which the CLI is run.
 
+#### Headless Login
+
+When there's no browser on the machine, such as over SSH, in a container or when a coding agent runs the CLI, sign in with:
+
+```bash
+metaplay auth login --no-browser
+```
+
 ### Support & Feature Requests
 
 If you have a paid support contract with Metaplay, you can open a ticket on the [Metaplay portal's support page](https://portal.metaplay.dev/orgs/metaplay/support).
