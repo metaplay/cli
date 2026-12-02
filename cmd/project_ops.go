@@ -35,9 +35,9 @@ func isDirectory(path string) bool {
 	return fileInfo.IsDir()
 }
 
-// Find a sub-directory that fulfills the predicate function.
+// Find a Unity project within the specified root path. Returns the path relative to rootPath.
 // Hidden directories (starting with a dot) are skipped.
-func findSubDirectory(name, rootPath string, predicateFunc func(path string, relPath string) (bool, error)) (string, error) {
+func findUnityProjectPath(rootPath string) (string, error) {
 	var foundPath string
 	err := filepath.WalkDir(rootPath, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -61,14 +61,8 @@ func findSubDirectory(name, rootPath string, predicateFunc func(path string, rel
 			return fmt.Errorf("failed to resolve path to %s (from %s): %w", path, rootPath, err)
 		}
 
-		// If it's a valid Unity project directory, return it.
-		isMatch, err := predicateFunc(rootPath, relPath)
-		if err != nil {
-			return err
-		}
-
-		// If found match, bail out.
-		if isMatch {
+		// If it's a valid Unity project directory, bail out.
+		if validateUnityProjectPath(rootPath, relPath) == nil {
 			foundPath = relPath
 			return filepath.SkipAll
 		}
@@ -81,23 +75,10 @@ func findSubDirectory(name, rootPath string, predicateFunc func(path string, rel
 	}
 
 	if foundPath == "" {
-		return "", fmt.Errorf("unable to find %s directory within %s", name, rootPath)
+		return "", fmt.Errorf("unable to find Unity project directory within %s", rootPath)
 	}
 
 	return foundPath, nil
-}
-
-// Find an Unity project within the specified root path. Returns the path relative to rootPath.
-func findUnityProjectPath(rootPath string) (string, error) {
-	return findSubDirectory("Unity project", rootPath, func(rootPath, relPath string) (bool, error) {
-		// If it's a valid Unity project directory, return it.
-		err := validateUnityProjectPath(rootPath, relPath)
-		if err == nil {
-			return true, nil
-		}
-
-		return false, nil
-	})
 }
 
 // Check that the provided Unity project directory is valid (relative to the project root).

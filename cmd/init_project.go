@@ -133,7 +133,6 @@ func (o *initProjectOpts) Prepare(cmd *cobra.Command, args []string) error {
 			WithDetails(
 				"To upgrade the SDK, use 'metaplay update sdk'",
 				"To download the SDK for a Metaplay sample or starter project, use 'metaplay init sdk'",
-				"To re-initialize, first remove the existing metaplay-project.yaml file",
 			)
 	}
 
@@ -182,7 +181,7 @@ func (o *initProjectOpts) Run(cmd *cobra.Command) error {
 			return fmt.Errorf("could not resolve SDK source location: %w", err)
 		}
 	}
-	// Check if MetaplaySDK/ already exists: if so, we do migration only.
+	// Refuse to run if MetaplaySDK/ already exists.
 	if o.flagSdkSource == "" || !isDirectory(o.flagSdkSource) {
 		metaplaySdkPath := filepath.Join(o.projectPath, "MetaplaySDK")
 		_, err = os.Stat(metaplaySdkPath)
