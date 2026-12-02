@@ -17,12 +17,12 @@ func init() {
 	o := llmDocsInfoOpts{}
 
 	cmd := &cobra.Command{
-		Use:   "info",
-		Short: "Show deployment info for the llm-docs service (machine use only)",
+		Use:    "info",
+		Short:  "Show deployment info for the llm-docs service (for debugging only)",
+		Hidden: true,
 		Long: renderLong(&o, `
 			Show the deployment info JSON for the llm-docs service. Intended for
-			machine consumption (e.g. AI coding agents); the output format is
-			not stable for human-driven workflows.
+			debugging only. The output format is not stable.
 		`),
 		Run: runCommand(&o),
 		Example: renderExample(`
