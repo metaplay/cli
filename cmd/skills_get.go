@@ -46,6 +46,9 @@ func init() {
 
 			# Print the code-review sub-skill.
 			metaplay skills get metaplay-develop-code-review
+
+			# Coding agents: list the Metaplay skills and how to load each one.
+			metaplay skills try
 		`),
 	}
 
