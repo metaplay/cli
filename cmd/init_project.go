@@ -315,7 +315,6 @@ func (o *initProjectOpts) Run(cmd *cobra.Command) error {
 		relativePathToSdk,
 		filepath.Join(o.relativeUnityProjectPath, "Assets", "SharedCode"),
 		"Backend", // game backend dir
-		"",        // game dashboard dir
 		targetProject,
 		environments)
 	if err != nil {

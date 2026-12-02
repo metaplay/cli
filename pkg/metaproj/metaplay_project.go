@@ -873,8 +873,8 @@ botClientChartVersion: {{.BotClientChartVersion}}
 features:
   # Configure LiveOps Dashboard.
   dashboard:
-    useCustom: {{.UseCustomDashboard}}
-    rootDir: {{if .CustomDashboardPath}}{{yaml .CustomDashboardPath}}{{end}}
+    useCustom: false
+    rootDir: 
 
 # Project environments.
 environments:
@@ -892,7 +892,6 @@ func RenderProjectConfigYAML(
 	pathToMetaplaySdk string,
 	sharedCodePath string,
 	gameBackendPath string,
-	customDashboardPath string,
 	project *portalapi.ProjectInfo,
 	environments []portalapi.EnvironmentInfo) (string, *ProjectConfig, error) {
 	// Data for the template
@@ -907,8 +906,6 @@ func RenderProjectConfigYAML(
 		DotnetRuntimeVersion  string
 		ServerChartVersion    string
 		BotClientChartVersion string
-		UseCustomDashboard    bool
-		CustomDashboardPath   string
 		Environments          []portalapi.EnvironmentInfo
 	}{
 		ProjectID:             project.HumanID,
@@ -920,8 +917,6 @@ func RenderProjectConfigYAML(
 		DotnetRuntimeVersion:  sdkMetadata.DefaultDotnetRuntimeVersion,
 		ServerChartVersion:    sdkMetadata.DefaultServerChartVersion.String(),
 		BotClientChartVersion: sdkMetadata.DefaultBotClientChartVersion.String(),
-		UseCustomDashboard:    customDashboardPath != "",
-		CustomDashboardPath:   filepath.ToSlash(customDashboardPath),
 		Environments:          environments,
 	}
 
