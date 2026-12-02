@@ -22,13 +22,17 @@ func init() {
 
 	cmd := &cobra.Command{
 		Use:   "try",
-		Short: "Try the Metaplay skills in your AI agent without installing them",
+		Short: "Show AI agents which Metaplay skills to load and how (no install needed)",
 		Run:   runCommand(&o),
 		Long: renderLong(&o, `
-			Try the Metaplay skills in your AI agent without installing them.
+			Show AI agents which Metaplay skills to load and how, without
+			installing them.
 
-			To have your AI agent use the Metaplay skills on demand, include
-			this blurb in your prompt:
+			AI agents: run this command before starting work, then load the
+			skills that match your task.
+
+			To make sure your AI agent uses the Metaplay skills, include this
+			blurb in your prompt:
 
 			  Run 'metaplay skills try' before starting work.
 

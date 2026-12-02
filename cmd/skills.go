@@ -21,15 +21,17 @@ import (
 // behaviour lives in skills_list.go, skills_get.go, skills_install.go.
 var skillsCmd = &cobra.Command{
 	Use:   "skills",
-	Short: "Inspect and install Metaplay agent skills",
+	Short: "Use and install Metaplay agent skills",
 	Long: renderLong(nil, `
-		Manage the Metaplay agent skills bundled with this CLI.
+		Use and install the Metaplay agent skills bundled with this CLI.
+
+		AI agents: before starting work, ensure you have the Metaplay skills loaded:
+		  metaplay skills try
 
 		Skills are markdown documents (with YAML frontmatter) that AI coding
-		agents like Claude Code load to learn how to work with the Metaplay
-		SDK. Each skill ships embedded in the CLI binary; only thin wrapper
-		files are written into your project (or user home) when you run
-		'metaplay skills install'.
+		agents load to learn how to work with the Metaplay SDK. Each skill
+		ships embedded in the CLI binary; only thin wrapper files are written
+		into your project (or user home) when you run 'metaplay skills install'.
 
 		Sub-skills of a skill are not written to disk — they stay in the CLI
 		and are fetched on demand via 'metaplay skills get <skill>-<sub-skill>'.
@@ -38,17 +40,17 @@ var skillsCmd = &cobra.Command{
 		# List the skills shipped with this CLI.
 		metaplay skills list
 
-		# Print agent-facing guidance for trying skills without installing.
-		metaplay skills try
-
 		# Print a skill's main markdown.
 		metaplay skills get metaplay-develop
 
 		# Print a sub-skill.
 		metaplay skills get metaplay-develop-code-review
 
-		# Install the wrappers into the current project for Claude Code.
+		# Install the skills for your AI agents, in the current project or globally.
 		metaplay skills install
+
+		# AI agents: ensure you have the Metaplay skills loaded.
+		metaplay skills try
 	`),
 }
 

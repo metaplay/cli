@@ -45,6 +45,12 @@ var rootCmd = &cobra.Command{
 	Use:           "metaplay",
 	Short:         "Metaplay CLI for development, deployment, and operations",
 	SilenceErrors: true, // We handle errors ourselves in Execute()
+	Long: renderLong(nil, `
+		Metaplay CLI for development, deployment, and operations
+
+		AI agents: before starting work, ensure you have the Metaplay skills loaded:
+		  metaplay skills try
+	`),
 	Example: renderExample(`
 		# Initialize a new Metaplay project in an existing Unity project
 		MyGame$ metaplay init project
