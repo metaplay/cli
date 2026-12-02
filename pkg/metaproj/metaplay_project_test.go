@@ -73,14 +73,12 @@ func TestRenderProjectConfigYAML(t *testing.T) {
 	tests := []struct {
 		name            string
 		environments    []portalapi.EnvironmentInfo
-		customDashboard string
 		unityProjectDir string
 		expected        string
 	}{
 		{
 			name:            "empty environments produces null, not empty list",
 			environments:    []portalapi.EnvironmentInfo{},
-			customDashboard: "",
 			unityProjectDir: "Unity",
 			expected: `# Configure schema to use.
 # yaml-language-server: $schema=MetaplaySDK/projectConfigSchema.json
@@ -115,7 +113,6 @@ environments:
 		{
 			name:            "nil environments produces null, not empty list",
 			environments:    nil,
-			customDashboard: "",
 			unityProjectDir: "Unity",
 			expected: `# Configure schema to use.
 # yaml-language-server: $schema=MetaplaySDK/projectConfigSchema.json
@@ -150,7 +147,6 @@ environments:
 		{
 			name:            "single environment with correct indentation",
 			environments:    singleEnv,
-			customDashboard: "",
 			unityProjectDir: "Unity",
 			expected: `# Configure schema to use.
 # yaml-language-server: $schema=MetaplaySDK/projectConfigSchema.json
@@ -189,7 +185,6 @@ environments:
 		{
 			name:            "multiple environments with correct indentation",
 			environments:    multipleEnvs,
-			customDashboard: "",
 			unityProjectDir: "Unity",
 			expected: `# Configure schema to use.
 # yaml-language-server: $schema=MetaplaySDK/projectConfigSchema.json
@@ -234,44 +229,8 @@ environments:
 `,
 		},
 		{
-			name:            "custom dashboard enabled",
-			environments:    []portalapi.EnvironmentInfo{},
-			customDashboard: "CustomDashboard",
-			unityProjectDir: "Unity",
-			expected: `# Configure schema to use.
-# yaml-language-server: $schema=MetaplaySDK/projectConfigSchema.json
-$schema: "MetaplaySDK/projectConfigSchema.json"
-
-# Configure project.
-projectID: test-project
-buildRootDir: .
-sdkRootDir: MetaplaySDK
-backendDir: Backend
-sharedCodeDir: SharedCode
-unityProjectDir: Unity
-
-# Specify .NET runtime version to build project for, only '<major>.<minor>'.
-dotnetRuntimeVersion: "8.0"
-
-# Specify Helm chart versions to use for server and bot deployments.
-serverChartVersion: 1.0.0
-botClientChartVersion: 1.0.0
-
-# Customize Metaplay features used in the game.
-features:
-  # Configure LiveOps Dashboard.
-  dashboard:
-    useCustom: true
-    rootDir: CustomDashboard
-
-# Project environments.
-environments:
-`,
-		},
-		{
 			name:            "empty unity project dir omits the field",
 			environments:    []portalapi.EnvironmentInfo{},
-			customDashboard: "",
 			unityProjectDir: "",
 			expected: `# Configure schema to use.
 # yaml-language-server: $schema=MetaplaySDK/projectConfigSchema.json
@@ -312,7 +271,6 @@ environments:
 				"MetaplaySDK",
 				"SharedCode",
 				"Backend",
-				tc.customDashboard,
 				project,
 				tc.environments,
 			)
@@ -342,7 +300,7 @@ func TestRenderProjectConfigYAML_RoundTripsSpecialCharacters(t *testing.T) {
 		t.Run(value, func(t *testing.T) {
 			envs := []portalapi.EnvironmentInfo{{Name: value, HumanID: "lovely-wombats-build-nimbly", Type: portalapi.EnvironmentTypeDevelopment, StackDomain: "dev.example.com"}}
 			sharedCodeDir := value + "/Assets/SharedCode"
-			yamlContent, config, err := RenderProjectConfigYAML(createTestSdkMetadata(), value, value+"/MetaplaySDK", sharedCodeDir, value+"/Backend", value+"/Dashboard", createTestProjectInfo("test-project"), envs)
+			yamlContent, config, err := RenderProjectConfigYAML(createTestSdkMetadata(), value, value+"/MetaplaySDK", sharedCodeDir, value+"/Backend", createTestProjectInfo("test-project"), envs)
 			if err != nil {
 				t.Fatalf("RenderProjectConfigYAML failed: %v", err)
 			}
@@ -352,7 +310,6 @@ func TestRenderProjectConfigYAML_RoundTripsSpecialCharacters(t *testing.T) {
 				"sdkRootDir":      config.SdkRootDir,
 				"sharedCodeDir":   config.SharedCodeDir,
 				"backendDir":      config.BackendDir,
-				"rootDir":         config.Features.Dashboard.RootDir,
 				"name":            config.Environments[0].Name,
 			}
 			want := map[string]string{
@@ -360,7 +317,6 @@ func TestRenderProjectConfigYAML_RoundTripsSpecialCharacters(t *testing.T) {
 				"sdkRootDir":      value + "/MetaplaySDK",
 				"sharedCodeDir":   sharedCodeDir,
 				"backendDir":      value + "/Backend",
-				"rootDir":         value + "/Dashboard",
 				"name":            value,
 			}
 			for field, wantValue := range want {

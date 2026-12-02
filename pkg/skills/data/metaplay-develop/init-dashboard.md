@@ -84,4 +84,3 @@ If the SDK has been updated and dashboard build starts failing, that's usually a
 - **`Backend/Dashboard already exists`:** the dashboard is already scaffolded. Either delete the directory and re-init (destructive — confirm with the user), or skip the init and go straight to `metaplay dev dashboard`.
 - **`pnpm-workspace.yaml already exists`:** same situation; the user has already done this.
 - **Node / pnpm version too old:** install the required versions; the SDK pins these and the command's error names the minimum.
-- **`metaplay-project.yaml not found`:** run `metaplay init project` (or `metaplay init project-config`) first — see `metaplay-develop-init-project`.

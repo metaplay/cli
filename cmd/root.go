@@ -30,6 +30,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 // Logger to stderr (for out-of-band information to not mess up JSON outputs and such).
@@ -185,10 +186,12 @@ func checkUnknownSubcommand(root *cobra.Command, args []string) error {
 	}
 
 	// Parse the flags to separate them from positional args. Cobra parses them again on execute.
-	if err := cmd.ParseFlags(rest); err != nil {
-		return nil // Let Cobra report flag errors
+	// On an unknown flag, parsing stops, but the positional args before it are still available. The flag
+	// is likely meant for the unknown subcommand, so report the subcommand instead of the flag.
+	if err := cmd.ParseFlags(rest); errors.Is(err, pflag.ErrHelp) {
+		return nil // Let Cobra show the help
 	}
-	posArgs := cmd.Flags().Args()
+	posArgs := cmd.Flags().Args() // If empty, Cobra reports any flag errors
 	if len(posArgs) == 0 {
 		return nil
 	}
