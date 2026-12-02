@@ -14,7 +14,6 @@ All commands live under `metaplay llm-docs` and print plain text to stdout.
 | `read PATH` | Fetch a single file by path (e.g. `index.md`, `docs/cloud-deployments/getting-started`, `MetaplaySDK/version.yaml`). The server tries the exact path first, then the path with `.md` appended. |
 | `ripgrep PATTERN [flags]` | Full ripgrep against the payload. Supports `-i`, `-F`, `-n`, `-l`, `-c`, `-C`/`-B`/`-A`, `--multiline`, `--type`, `--glob`, `--path`. `--glob` follows `rg -g`: without a slash it matches the file name at any depth; with a slash it matches the full payload path, regardless of `--path` (e.g. `**/Server/**/*.cs`). A leading `!` excludes. |
 | `glob PATTERN [--path SUBDIR]` | List paths matching a glob, relative to `--path`. Directory parts may appear anywhere (e.g. `**/*.md`, `MetaplaySDK/entrypoint/*`, `docs/**`, `**/entrypoint/*`). Matching directories are listed too unless the last segment is `**`; a trailing `/` lists directories only. |
-| `info` | Show deployment metadata JSON: which SDK versions the service serves and which is the default. It does not show which version answered your request. |
 
 ## Payload layout
 
@@ -45,7 +44,7 @@ Loop steps 2–4 as you narrow down.
 - Summarize the output of these commands rather than pasting it raw, unless the user asked for it verbatim.
 - Authentication: the CLI reuses the user's `metaplay auth` session if present. Unauthenticated calls still work for public content.
 - `NotFound` usually means a bad path — run `metaplay llm-docs read index.md` for the root catalog. A "path is a directory" error means you passed a directory to `read`; list it with `glob "*" --path DIR`. Only a few directories have an `index.md`. `Unavailable` means network/service trouble, not a bad query.
-- The CLI sends the project's SDK version, and the service answers from the closest SDK version it serves. Don't report a version mismatch based on `info`. To see the version that answered, run `metaplay llm-docs read MetaplaySDK/version.yaml`.
+- The CLI sends the project's SDK version, and the service answers from the closest SDK version it serves. To see the version that answered, run `metaplay llm-docs read MetaplaySDK/version.yaml`.
 
 ## Examples
 
@@ -95,9 +94,6 @@ metaplay llm-docs read samples/HelloWorld/Assets/SharedCode/Player/PlayerModel.c
 
 # Compare how the sample projects implement something.
 metaplay llm-docs ripgrep "class PlayerModel\b" -n --path samples
-
-# List the SDK versions the service serves, and the default.
-metaplay llm-docs info
 ```
 
 ## When NOT to use this skill
