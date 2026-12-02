@@ -941,43 +941,6 @@ func RenderProjectConfigYAML(
 	return result.String(), &projectConfig, nil
 }
 
-// GenerateProjectConfigFile generates and writes a project config file to disk.
-// \todo Clean this up
-func GenerateProjectConfigFile(
-	sdkMetadata *MetaplayVersionMetadata,
-	rootPath string,
-	pathToUnityProject string,
-	pathToMetaplaySdk string,
-	sharedCodePath string,
-	gameBackendPath string,
-	customDashboardPath string,
-	project *portalapi.ProjectInfo,
-	environments []portalapi.EnvironmentInfo) (*ProjectConfig, error) {
-
-	yamlContent, projectConfig, err := RenderProjectConfigYAML(
-		sdkMetadata,
-		pathToUnityProject,
-		pathToMetaplaySdk,
-		sharedCodePath,
-		gameBackendPath,
-		customDashboardPath,
-		project,
-		environments,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	// Write metaplay-project.yaml.
-	configFilePath := filepath.Join(rootPath, "metaplay-project.yaml")
-	log.Debug().Msgf("Write project configuration to: %s", configFilePath)
-	if err := os.WriteFile(configFilePath, []byte(yamlContent), 0644); err != nil {
-		return nil, fmt.Errorf("failed to write project configuration file: %w", err)
-	}
-
-	return projectConfig, nil
-}
-
 // ValidateHelmValuesFile checks that filePath names a Helm values file: one
 // with a .yaml or .yml extension that can be read and parses as YAML. Unlike
 // ValidateHelmChartRepositoryURL, it refuses an empty path, so a caller with an
