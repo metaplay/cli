@@ -223,6 +223,10 @@ func init() {
 	flags.BoolVar(&skipAppVersionCheck, "skip-version-check", false, "Skip the check for a new CLI version being available")
 	flags.StringVar(&flagColorMode, "color", "auto", "Should the output be colored (yes/no/auto)? [env: METAPLAYCLI_COLOR]")
 
+	// Configure --version response.
+	rootCmd.Version = version.AppVersion
+	rootCmd.SetVersionTemplate("{{.Version}}\n")
+
 	// Add command groups to root.
 	coreGroup := &cobra.Group{
 		ID:    "core",
