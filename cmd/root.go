@@ -42,8 +42,8 @@ var skipAppVersionCheck bool     // Skip check for a new version of the CLI (--s
 
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
-	Use:           "metaplay",
-	Short:         "Metaplay CLI for development, deployment, and operations",
+	Use:   "metaplay",
+	Short: "Metaplay CLI for development, deployment, and operations",
 	Long: renderLong(nil, `
 		Metaplay CLI for development, deployment, and operations.
 
