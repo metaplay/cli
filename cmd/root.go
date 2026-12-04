@@ -43,8 +43,14 @@ var skipAppVersionCheck bool     // Skip check for a new version of the CLI (--s
 
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
-	Use:           "metaplay",
-	Short:         "Metaplay CLI for development, deployment, and operations",
+	Use:   "metaplay",
+	Short: "Metaplay CLI for development, deployment, and operations",
+	Long: renderLong(nil, `
+		Metaplay CLI for development, deployment, and operations.
+
+		Coding agents: run 'metaplay skills try' before working on a Metaplay
+		project. It lists the Metaplay skills and how to load each one.
+	`),
 	SilenceErrors: true, // We handle errors ourselves in Execute()
 	Example: renderExample(`
 		# Initialize a new Metaplay project in an existing Unity project

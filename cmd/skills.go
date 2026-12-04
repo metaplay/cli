@@ -21,34 +21,32 @@ import (
 // behaviour lives in skills_list.go, skills_get.go, skills_install.go.
 var skillsCmd = &cobra.Command{
 	Use:   "skills",
-	Short: "Inspect and install Metaplay agent skills",
+	Short: "List, try and install the Metaplay skills for coding agents",
 	Long: renderLong(nil, `
-		Manage the Metaplay agent skills bundled with this CLI.
+		The Metaplay skills teach AI coding agents how to work with the Metaplay SDK.
 
-		Skills are markdown documents (with YAML frontmatter) that AI coding
-		agents like Claude Code load to learn how to work with the Metaplay
-		SDK. Each skill ships embedded in the CLI binary; only thin wrapper
-		files are written into your project (or user home) when you run
-		'metaplay skills install'.
+		To use them in an agent session without installing anything, have the agent
+		run 'metaplay skills try'. It lists the skills and how to load each one.
 
-		Sub-skills of a skill are not written to disk — they stay in the CLI
-		and are fetched on demand via 'metaplay skills get <skill>-<sub-skill>'.
+		To have agents load them automatically, install them with 'metaplay skills
+		install'. It adds thin wrapper files to the project (or your home directory).
+		The skills themselves stay in the CLI, and agents fetch them with
+		'metaplay skills get'.
 	`),
 	Example: renderExample(`
+		# List the skills and how to load each one, without installing them.
+		# Coding agents should run this to discover the available skills.
+		metaplay skills try
+
+		# Install the skills into the current project.
+		metaplay skills install
+
 		# List the skills shipped with this CLI.
 		metaplay skills list
 
-		# Print agent-facing guidance for trying skills without installing.
-		metaplay skills try
-
-		# Print a skill's main markdown.
+		# Print a skill, or one of its sub-skills.
 		metaplay skills get metaplay-develop
-
-		# Print a sub-skill.
 		metaplay skills get metaplay-develop-code-review
-
-		# Install the wrappers into the current project for Claude Code.
-		metaplay skills install
 	`),
 }
 
