@@ -22,11 +22,11 @@ func init() {
 
 	cmd := &cobra.Command{
 		Use:   "try",
-		Short: "Show coding agents which Metaplay skills to load and how (no install needed)",
+		Short: "Enable the skills for this agent session",
 		Run:   runCommand(&o),
 		Long: renderLong(&o, `
-			Show coding agents which Metaplay skills to load and how, without
-			installing them.
+			Enable the Metaplay skills for the current coding agent session,
+			without installing them.
 
 			Coding agents: run this command before starting work, then load
 			the skills that match your task.

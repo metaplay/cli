@@ -38,7 +38,7 @@ func init() {
 			'<skill>-<sub-skill>' (returns a sub-skill).
 
 			Output goes to stdout with a single trailing newline so it can
-			be piped or captured by an AI agent.
+			be piped or captured by a coding agent.
 		`),
 		Example: renderExample(`
 			# Print the metaplay-develop SKILL.md.
@@ -47,7 +47,7 @@ func init() {
 			# Print the code-review sub-skill.
 			metaplay skills get metaplay-develop-code-review
 
-			# Coding agents: list the Metaplay skills and how to load each one.
+			# Coding agents: enable the Metaplay skills for this session.
 			metaplay skills try
 		`),
 	}
