@@ -24,7 +24,7 @@ func resolveAdminAPIClient(ctx context.Context, project *metaproj.MetaplayProjec
 	if err != nil {
 		return nil, nil, err
 	}
-	return adminapi.NewClient(tokenSet, getAdminAPIBaseURL(envConfig)), envConfig, nil
+	return adminapi.NewClient(tokenSet, envConfig.GetAdminAPIBaseURL()), envConfig, nil
 }
 
 // TOOLING POLICY
@@ -58,16 +58,12 @@ func checkToolingPolicy(policy *adminapi.ResourcePolicy, op toolingOperation, re
 	if policy == nil {
 		return nil
 	}
-	name := "tooling policy"
-	if policy.FromUnityEditorPolicy {
-		name = resource.singular + " policy"
-	}
 	if op != toolingOpPublishByID && !policy.AllowUpload {
-		return clierrors.Newf("The game server's %s does not allow uploading %s from tools", name, resource.plural).
+		return clierrors.Newf("The game server's policy does not allow uploading %s from tools", resource.plural).
 			WithSuggestion(fmt.Sprintf("Upload the %s from the LiveOps Dashboard, or ask the project's admins to change the policy", resource.singular))
 	}
 	if op != toolingOpUpload && !policy.AllowPublish {
-		return clierrors.Newf("The game server's %s does not allow publishing %s from tools", name, resource.plural).
+		return clierrors.Newf("The game server's policy does not allow publishing %s from tools", resource.plural).
 			WithSuggestion(fmt.Sprintf("Upload the %s with 'metaplay %s upload' and then publish it from the LiveOps Dashboard", resource.singular, resource.command))
 	}
 	return nil

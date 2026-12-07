@@ -19,11 +19,6 @@ type ResourcePolicy struct {
 	AllowUpload       bool    `json:"allowUpload"`
 	AllowPublish      bool    `json:"allowPublish"`
 	PublishPromptText *string `json:"publishPromptText"`
-
-	// Set when the policy is the Unity editor policy of a server from before the tooling
-	// policy. Such a server enforces it only on uploads from the editor, so the caller must
-	// apply it itself.
-	FromUnityEditorPolicy bool `json:"-"`
 }
 
 // ToolingPolicy is the game server's policy on what tools may do. A nil member means that the
@@ -50,16 +45,17 @@ func (p *unityEditorResourcePolicy) toResourcePolicy() *ResourcePolicy {
 		return nil
 	}
 	return &ResourcePolicy{
-		AllowUpload:           p.AllowUploadFromEditor,
-		AllowPublish:          p.AllowPublishFromEditor,
-		PublishPromptText:     p.PublishPromptText,
-		FromUnityEditorPolicy: true,
+		AllowUpload:       p.AllowUploadFromEditor,
+		AllowPublish:      p.AllowPublishFromEditor,
+		PublishPromptText: p.PublishPromptText,
 	}
 }
 
 // FetchToolingPolicy returns the server's policy for tools. Servers from before the tooling
 // policy (api/config/tooling) report the Unity editor policy (api/config/unityEditor) instead,
-// which is used in its place. A server with neither gives a policy with nil members.
+// which is used in its place. Such a server enforces its policy only on uploads from the Unity
+// editor, so the caller must check the policy itself before a request. A server with neither
+// endpoint gives a policy with nil members.
 func (c *Client) FetchToolingPolicy(ctx context.Context) (*ToolingPolicy, error) {
 	var tooling ToolingPolicy
 	found, err := c.fetchPolicyEndpoint(ctx, "/api/config/tooling", "tooling policy", &tooling)

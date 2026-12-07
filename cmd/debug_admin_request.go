@@ -13,7 +13,6 @@ import (
 
 	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/pkg/metahttp"
-	"github.com/metaplay/cli/pkg/metaproj"
 	"github.com/metaplay/cli/pkg/styles"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
@@ -155,7 +154,7 @@ func (o *debugAdminRequestOpts) Run(cmd *cobra.Command) error {
 		return err
 	}
 
-	adminAPIBaseURL := getAdminAPIBaseURL(envConfig)
+	adminAPIBaseURL := envConfig.GetAdminAPIBaseURL()
 	adminClient := metahttp.NewJSONClient(tokenSet, adminAPIBaseURL)
 
 	// Prepare request body if needed
@@ -275,11 +274,4 @@ func (o *debugAdminRequestOpts) Run(cmd *cobra.Command) error {
 	}
 
 	return nil
-}
-
-// getAdminAPIBaseURL returns the base URL of the environment's game server admin API.
-// The hostname follows the infra-modules convention: <humanID>-admin.<stackDomain>. This avoids
-// a privileged StackAPI /v0/deployments call just to learn the public hostname.
-func getAdminAPIBaseURL(envConfig *metaproj.ProjectEnvironmentConfig) string {
-	return fmt.Sprintf("https://%s-admin.%s", envConfig.HumanID, envConfig.StackDomain)
 }

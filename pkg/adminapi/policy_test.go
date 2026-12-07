@@ -19,7 +19,7 @@ func TestFetchToolingPolicy(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		gameConfig := policy.GameConfig
-		if gameConfig == nil || !gameConfig.AllowUpload || gameConfig.AllowPublish || gameConfig.PublishPromptText == nil || *gameConfig.PublishPromptText != "Production!" || gameConfig.FromUnityEditorPolicy {
+		if gameConfig == nil || !gameConfig.AllowUpload || gameConfig.AllowPublish || gameConfig.PublishPromptText == nil || *gameConfig.PublishPromptText != "Production!" {
 			t.Errorf("got game config policy %+v", gameConfig)
 		}
 		localization := policy.Localization
@@ -72,7 +72,7 @@ func TestFetchToolingPolicy_FallbackChain(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		gameConfig := policy.GameConfig
-		if gameConfig == nil || !gameConfig.AllowUpload || gameConfig.AllowPublish || gameConfig.PublishPromptText != nil || gameConfig.FromUnityEditorPolicy {
+		if gameConfig == nil || !gameConfig.AllowUpload || gameConfig.AllowPublish || gameConfig.PublishPromptText != nil {
 			t.Fatalf("got game config policy %+v", gameConfig)
 		}
 		if len(*requests) != 1 {
@@ -89,11 +89,11 @@ func TestFetchToolingPolicy_FallbackChain(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		gameConfig := policy.GameConfig
-		if gameConfig == nil || !gameConfig.AllowUpload || gameConfig.AllowPublish || gameConfig.PublishPromptText == nil || *gameConfig.PublishPromptText != "Careful!" || !gameConfig.FromUnityEditorPolicy {
+		if gameConfig == nil || !gameConfig.AllowUpload || gameConfig.AllowPublish || gameConfig.PublishPromptText == nil || *gameConfig.PublishPromptText != "Careful!" {
 			t.Fatalf("got game config policy %+v", gameConfig)
 		}
 		localization := policy.Localization
-		if localization == nil || localization.AllowUpload || !localization.AllowPublish || localization.PublishPromptText != nil || !localization.FromUnityEditorPolicy {
+		if localization == nil || localization.AllowUpload || !localization.AllowPublish || localization.PublishPromptText != nil {
 			t.Fatalf("got localization policy %+v", localization)
 		}
 		if len(*requests) != 2 || (*requests)[0].path != "/api/config/tooling" || (*requests)[1].path != "/api/config/unityEditor" {

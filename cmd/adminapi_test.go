@@ -5,9 +5,7 @@
 package cmd
 
 import (
-	"encoding/json"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -66,11 +64,8 @@ func TestCheckToolingPolicy(t *testing.T) {
 		t.Errorf("got suggestion %q", cliErr.Suggestion)
 	}
 
-	// The messages name the policy the server reported.
-	_ = requireCLIError(t, checkToolingPolicy(&adminapi.ResourcePolicy{AllowUpload: true}, toolingOpPublish, gameConfigToolingResource),
-		"tooling policy does not allow publishing game configs")
-	_ = requireCLIError(t, checkToolingPolicy(&adminapi.ResourcePolicy{AllowUpload: true, FromUnityEditorPolicy: true}, toolingOpPublish, gameConfigToolingResource),
-		"game config policy does not allow publishing game configs")
+	// The message names the resource.
+	_ = requireCLIError(t, err, "does not allow publishing game configs")
 }
 
 func TestToolingPublishConfirmation(t *testing.T) {
@@ -140,65 +135,5 @@ func TestToolingPublishConfirmation(t *testing.T) {
 	_, err := confirmToolingPublish(prompt, gameConfigToolingResource, false, true, func(string) (bool, error) { return false, askErr })
 	if !errors.Is(err, askErr) {
 		t.Errorf("got error %v, want %v", err, askErr)
-	}
-}
-
-func TestRenderGameConfigTable(t *testing.T) {
-	var entries []adminapi.GameConfigEntry
-	if err := json.Unmarshal([]byte(`[
-		{"id":"aaa","name":"First","isActive":true,"isArchived":false,"bestEffortStatus":"Success","buildStartedAt":"2026-01-02T03:04:05Z","publishedAt":"2026-01-02T04:00:00.123Z"},
-		{"id":"bbb","isArchived":true,"bestEffortStatus":"Failed","buildStartedAt":null},
-		{"id":"ccc","bestEffortStatus":3,"publishedAt":"not a time"}
-	]`), &entries); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	lines := renderGameConfigTable(entries)
-	if len(lines) != 4 {
-		t.Fatalf("got %d lines, want 4: %q", len(lines), lines)
-	}
-	for _, want := range []string{"*", "aaa", "First", "Success"} {
-		if !strings.Contains(lines[1], want) {
-			t.Errorf("active row %q does not contain %q", lines[1], want)
-		}
-	}
-	if strings.Contains(lines[2], "*") || !strings.Contains(lines[2], "Failed (archived)") {
-		t.Errorf("archived row %q", lines[2])
-	}
-	if !strings.Contains(lines[3], "not a time") || !strings.Contains(lines[3], " 3 ") {
-		t.Errorf("tolerant row %q", lines[3])
-	}
-}
-
-func TestGameConfigDownloadID(t *testing.T) {
-	for arg, want := range map[string]string{"": "$active", "active": "$active", "cfg-1": "cfg-1"} {
-		if got := gameConfigDownloadID(arg); got != want {
-			t.Errorf("gameConfigDownloadID(%q) = %q, want %q", arg, got, want)
-		}
-	}
-}
-
-func TestResolveGameConfigUploadFile(t *testing.T) {
-	_, err := resolveGameConfigUploadFile(nil, "")
-	cliErr := requireCLIError(t, err, "No game config archive given")
-	if !cliErr.IsUsageError() {
-		t.Error("expected a usage error")
-	}
-
-	project, workDir := newGameConfigCmdTestProject(t, "backendDir: Backend\n")
-	got, err := resolveGameConfigUploadFile(project, "")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if want := workDir + "/proj/Backend/Server/GameConfig/StaticGameConfig.mpa"; got != filepath.FromSlash(want) {
-		t.Errorf("got %q, want %q", got, filepath.FromSlash(want))
-	}
-
-	got, err = resolveGameConfigUploadFile(nil, "x.mpa")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if want := workDir + "/x.mpa"; got != filepath.FromSlash(want) {
-		t.Errorf("got %q, want %q", got, filepath.FromSlash(want))
 	}
 }

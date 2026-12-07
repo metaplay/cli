@@ -32,10 +32,11 @@ type Client struct {
 // NewClient returns a client for the admin API at baseURL, eg, 'https://<host>'. Request paths
 // start with '/api/'.
 func NewClient(tokenSet *auth.TokenSet, baseURL string) *Client {
-	return &Client{
-		reader: metahttp.NewJSONClient(tokenSet, baseURL).Resty,
-		writer: metahttp.NewJSONClient(tokenSet, baseURL).Resty.SetRetryCount(0),
-	}
+	reader := metahttp.NewJSONClient(tokenSet, baseURL).Resty
+	writer := metahttp.NewJSONClient(tokenSet, baseURL).Resty.SetRetryCount(0)
+	// Share the connections, so that a write after a read needs no second handshake.
+	writer.SetTransport(reader.GetClient().Transport)
+	return &Client{reader: reader, writer: writer}
 }
 
 // responseError returns an error for a failed admin API response. The server reports errors
