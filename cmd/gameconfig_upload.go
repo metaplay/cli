@@ -41,7 +41,7 @@ func init() {
 			Without FILE, uploads the project's static archive ('gameConfig.staticArchive' in
 			metaplay-project.yaml, or its default).
 
-			The game server's tooling policy can forbid uploads from tools.
+			The game server's game config policy can forbid uploads from tools.
 
 			{Arguments}
 

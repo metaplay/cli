@@ -49,8 +49,8 @@ func init() {
 			With --id, publishes a game config that is already in the environment, for example one
 			uploaded with 'metaplay gameconfig upload'.
 
-			The game server's tooling policy can forbid publishing from tools, and can require a
-			confirmation. Game servers without a tooling policy always require one. --yes gives
+			The game server's game config policy can forbid publishing from tools, and can require
+			a confirmation. If the server reports no policy, publishing always asks. --yes gives
 			the confirmation, and is required in non-interactive mode.
 
 			{Arguments}

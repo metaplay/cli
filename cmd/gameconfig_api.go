@@ -99,30 +99,75 @@ type gameConfigPolicy struct {
 	AllowUpload       bool    `json:"allowUpload"`
 	AllowPublish      bool    `json:"allowPublish"`
 	PublishPromptText *string `json:"publishPromptText"`
+
+	// Name of the policy in messages: "tooling policy", or "game config policy" for the Unity editor
+	// policy that older servers report.
+	name string
 }
 
-// fetchGameConfigPolicy returns the server's game config tooling policy, or nil if the server
-// does not report one. Servers from before the policy endpoint respond with 404.
-func fetchGameConfigPolicy(ctx context.Context, client *gameConfigAdminClient) (*gameConfigPolicy, error) {
-	resp, err := client.reader.R().SetContext(ctx).Get("/api/config/tooling")
-	if err != nil {
-		return nil, clierrors.Wrap(err, "Failed to fetch the game server's tooling policy")
-	}
-	if resp.StatusCode() == http.StatusNotFound {
-		log.Debug().Msg("The game server has no tooling policy endpoint (older SDK version); skipping the policy check")
-		return nil, nil
-	}
-	if resp.IsError() {
-		return nil, adminAPIError("Failed to fetch the game server's tooling policy", resp)
-	}
+// The game config policy for the Unity editor, which servers from before the tooling policy
+// report. They enforce it only on uploads from the editor, so the CLI applies it itself.
+type gameConfigEditorPolicy struct {
+	AllowUploadFromEditor  bool    `json:"allowUploadFromEditor"`
+	AllowPublishFromEditor bool    `json:"allowPublishFromEditor"`
+	PublishPromptText      *string `json:"publishPromptText"`
+}
 
-	var body struct {
+// fetchGameConfigPolicy returns the server's game config policy for tools, or nil if the server
+// reports none. Servers from before the tooling policy (api/config/tooling) report the Unity
+// editor policy (api/config/unityEditor) instead, which is used in its place.
+func fetchGameConfigPolicy(ctx context.Context, client *gameConfigAdminClient) (*gameConfigPolicy, error) {
+	var tooling struct {
 		GameConfigPolicy *gameConfigPolicy `json:"gameConfigPolicy"`
 	}
-	if err := json.Unmarshal(resp.Body(), &body); err != nil {
-		return nil, clierrors.Wrap(err, "Failed to parse the game server's tooling policy")
+	found, err := fetchPolicyEndpoint(ctx, client, "/api/config/tooling", "tooling policy", &tooling)
+	if err != nil {
+		return nil, err
 	}
-	return body.GameConfigPolicy, nil
+	if found {
+		if tooling.GameConfigPolicy != nil {
+			tooling.GameConfigPolicy.name = "tooling policy"
+		}
+		return tooling.GameConfigPolicy, nil
+	}
+
+	log.Debug().Msg("The game server has no tooling policy (older SDK version); using its Unity editor policy")
+	var editor struct {
+		GameConfigPolicy *gameConfigEditorPolicy `json:"gameConfigPolicy"`
+	}
+	found, err = fetchPolicyEndpoint(ctx, client, "/api/config/unityEditor", "Unity editor policy", &editor)
+	if err != nil {
+		return nil, err
+	}
+	if !found || editor.GameConfigPolicy == nil {
+		log.Debug().Msg("The game server has no game config policy; skipping the policy check")
+		return nil, nil
+	}
+	return &gameConfigPolicy{
+		AllowUpload:       editor.GameConfigPolicy.AllowUploadFromEditor,
+		AllowPublish:      editor.GameConfigPolicy.AllowPublishFromEditor,
+		PublishPromptText: editor.GameConfigPolicy.PublishPromptText,
+		name:              "game config policy",
+	}, nil
+}
+
+// fetchPolicyEndpoint fetches a policy endpoint into result. Returns false if the server does
+// not have the endpoint (404).
+func fetchPolicyEndpoint(ctx context.Context, client *gameConfigAdminClient, path string, policyName string, result any) (bool, error) {
+	resp, err := client.reader.R().SetContext(ctx).Get(path)
+	if err != nil {
+		return false, clierrors.Wrapf(err, "Failed to fetch the game server's %s", policyName)
+	}
+	if resp.StatusCode() == http.StatusNotFound {
+		return false, nil
+	}
+	if resp.IsError() {
+		return false, adminAPIError(fmt.Sprintf("Failed to fetch the game server's %s", policyName), resp)
+	}
+	if err := json.Unmarshal(resp.Body(), result); err != nil {
+		return false, clierrors.Wrapf(err, "Failed to parse the game server's %s", policyName)
+	}
+	return true, nil
 }
 
 // gameConfigOperation is an operation subject to the game config policy.
@@ -139,12 +184,16 @@ func checkGameConfigPolicy(policy *gameConfigPolicy, op gameConfigOperation) err
 	if policy == nil {
 		return nil
 	}
+	name := policy.name
+	if name == "" {
+		name = "tooling policy"
+	}
 	if !policy.AllowUpload {
-		return clierrors.New("The game server's tooling policy does not allow uploading game configs from tools").
+		return clierrors.Newf("The game server's %s does not allow uploading game configs from tools", name).
 			WithSuggestion("Upload the game config from the LiveOps Dashboard, or ask the project's admins to change the policy")
 	}
 	if op == gameConfigOpPublish && !policy.AllowPublish {
-		return clierrors.New("The game server's tooling policy does not allow publishing game configs from tools").
+		return clierrors.Newf("The game server's %s does not allow publishing game configs from tools", name).
 			WithSuggestion("Upload the game config with 'metaplay gameconfig upload' and then publish it from the LiveOps Dashboard")
 	}
 	return nil

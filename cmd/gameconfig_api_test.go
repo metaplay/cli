@@ -455,3 +455,126 @@ func TestResolveGameConfigUploadFile(t *testing.T) {
 		t.Errorf("got %q, want %q", got, filepath.FromSlash(want))
 	}
 }
+
+// respondByPath responds with the handler for the request's path, or 404 if there is none.
+func respondByPath(handlers map[string]func(w http.ResponseWriter, r *http.Request)) func(w http.ResponseWriter, r *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if handler, ok := handlers[r.URL.Path]; ok {
+			handler(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func TestFetchGameConfigPolicy_FallbackChain(t *testing.T) {
+	const toolingBody = `{"$type":"Metaplay.Server.AdminApi.Controllers.ConfigController+ToolingConfig",
+		"gameConfigPolicy":{"$type":"Metaplay.Server.GameConfigToolingPolicy","allowUpload":true,"allowPublish":false,"publishPromptText":null},
+		"localizationPolicy":{"$type":"x","allowUpload":true,"allowPublish":true,"publishPromptText":null}}`
+	const editorBody = `{"$type":"Metaplay.Server.AdminApi.Controllers.ConfigController+UnityEditorConfig",
+		"gameConfigPolicy":{"$type":"x","allowUploadFromEditor":true,"allowPublishFromEditor":false,"publishPromptText":"Careful!"},
+		"localizationPolicy":{"allowUploadFromEditor":false,"allowPublishFromEditor":false,"publishPromptText":null}}`
+
+	t.Run("tooling policy", func(t *testing.T) {
+		client, requests := newGameConfigTestServer(t, respondByPath(map[string]func(http.ResponseWriter, *http.Request){
+			"/api/config/tooling":     respondJSON(http.StatusOK, toolingBody),
+			"/api/config/unityEditor": respondJSON(http.StatusOK, editorBody),
+		}))
+		policy, err := fetchGameConfigPolicy(context.Background(), client)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if policy == nil || !policy.AllowUpload || policy.AllowPublish || policy.PublishPromptText != nil {
+			t.Fatalf("got policy %+v", policy)
+		}
+		if len(*requests) != 1 {
+			t.Errorf("got %d requests, want only the tooling one", len(*requests))
+		}
+		_ = requireCLIError(t, checkGameConfigPolicy(policy, gameConfigOpPublish), "tooling policy does not allow publishing")
+	})
+
+	t.Run("older server with the Unity editor policy", func(t *testing.T) {
+		client, requests := newGameConfigTestServer(t, respondByPath(map[string]func(http.ResponseWriter, *http.Request){
+			"/api/config/unityEditor": respondJSON(http.StatusOK, editorBody),
+		}))
+		policy, err := fetchGameConfigPolicy(context.Background(), client)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if policy == nil || !policy.AllowUpload || policy.AllowPublish || policy.PublishPromptText == nil || *policy.PublishPromptText != "Careful!" {
+			t.Fatalf("got policy %+v", policy)
+		}
+		if len(*requests) != 2 || (*requests)[0].path != "/api/config/tooling" || (*requests)[1].path != "/api/config/unityEditor" {
+			t.Errorf("unexpected requests %+v", *requests)
+		}
+		if err := checkGameConfigPolicy(policy, gameConfigOpUpload); err != nil {
+			t.Errorf("upload: unexpected error: %v", err)
+		}
+		_ = requireCLIError(t, checkGameConfigPolicy(policy, gameConfigOpPublish), "game config policy does not allow publishing")
+		if got := gameConfigPublishPrompt(policy, "nimbly"); got != "Careful!" {
+			t.Errorf("got prompt %q", got)
+		}
+	})
+
+	t.Run("older server refusing uploads from the editor", func(t *testing.T) {
+		client, _ := newGameConfigTestServer(t, respondByPath(map[string]func(http.ResponseWriter, *http.Request){
+			"/api/config/unityEditor": respondJSON(http.StatusOK, `{"gameConfigPolicy":{"allowUploadFromEditor":false,"allowPublishFromEditor":true}}`),
+		}))
+		policy, err := fetchGameConfigPolicy(context.Background(), client)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		_ = requireCLIError(t, checkGameConfigPolicy(policy, gameConfigOpUpload), "does not allow uploading")
+	})
+
+	t.Run("no policy endpoints", func(t *testing.T) {
+		client, requests := newGameConfigTestServer(t, respondByPath(nil))
+		policy, err := fetchGameConfigPolicy(context.Background(), client)
+		if err != nil || policy != nil {
+			t.Fatalf("got policy %+v, error %v; want nil, nil", policy, err)
+		}
+		if len(*requests) != 2 {
+			t.Errorf("got %d requests, want 2", len(*requests))
+		}
+		// No check, but publishing is still confirmed.
+		if gameConfigPublishPrompt(policy, "nimbly") == "" {
+			t.Error("expected a publish confirmation without a policy")
+		}
+	})
+
+	t.Run("Unity editor policy error", func(t *testing.T) {
+		client, _ := newGameConfigTestServer(t, respondByPath(map[string]func(http.ResponseWriter, *http.Request){
+			"/api/config/unityEditor": respondJSON(http.StatusForbidden, `{"error":{"statusCode":403,"message":"No access"}}`),
+		}))
+		_, err := fetchGameConfigPolicy(context.Background(), client)
+		_ = requireCLIError(t, err, "Failed to fetch the game server's Unity editor policy: No access")
+	})
+}
+
+func TestGameConfigPublish_ServerPolicyRefusal(t *testing.T) {
+	const refusal = `{"$type":"x","error":{"statusCode":403,"message":"Publishing game configs from tools is disabled","details":"Set Tooling:AllowGameConfigPublish to allow it"}}`
+
+	t.Run("upload and publish", func(t *testing.T) {
+		client, requests := newGameConfigTestServer(t, respondJSON(http.StatusForbidden, refusal))
+		_, err := uploadGameConfig(context.Background(), client, []byte("archive"), gameConfigUploadParams{publish: true})
+		cliErr := requireCLIError(t, err, "Failed to publish the game config: Publishing game configs from tools is disabled")
+		if len(cliErr.Details) != 1 || cliErr.Details[0] != "Set Tooling:AllowGameConfigPublish to allow it" {
+			t.Errorf("got details %q", cliErr.Details)
+		}
+		if cliErr.Suggestion != "" {
+			t.Errorf("got suggestion %q, want none: the server's message explains the refusal", cliErr.Suggestion)
+		}
+		if len(*requests) != 1 {
+			t.Errorf("got %d requests, want 1", len(*requests))
+		}
+	})
+
+	t.Run("publish by id", func(t *testing.T) {
+		client, _ := newGameConfigTestServer(t, respondJSON(http.StatusForbidden, refusal))
+		err := publishGameConfigByID(context.Background(), client, "cfg-1", false)
+		cliErr := requireCLIError(t, err, "Publishing game configs from tools is disabled")
+		if len(cliErr.Details) != 1 {
+			t.Errorf("got details %q", cliErr.Details)
+		}
+	})
+}
