@@ -8,6 +8,7 @@ import (
 	"os"
 
 	clierrors "github.com/metaplay/cli/internal/errors"
+	"github.com/metaplay/cli/pkg/adminapi"
 	"github.com/metaplay/cli/pkg/styles"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
@@ -72,7 +73,7 @@ func (o *gameConfigDownloadOpts) Prepare(cmd *cobra.Command, args []string) erro
 // for "" or "active", otherwise the argument as is.
 func gameConfigDownloadID(argID string) string {
 	if argID == "" || argID == "active" {
-		return activeGameConfigID
+		return adminapi.ActiveGameConfigID
 	}
 	return argID
 }
@@ -85,12 +86,12 @@ func (o *gameConfigDownloadOpts) Run(cmd *cobra.Command) error {
 		return err
 	}
 
-	client, _, err := resolveGameConfigAdminClient(ctx, project, o.argEnvironment)
+	client, _, err := resolveAdminAPIClient(ctx, project, o.argEnvironment)
 	if err != nil {
 		return err
 	}
 
-	archive, downloadedID, err := downloadGameConfig(ctx, client, gameConfigDownloadID(o.argID))
+	archive, downloadedID, err := client.DownloadGameConfig(ctx, gameConfigDownloadID(o.argID))
 	if err != nil {
 		return err
 	}

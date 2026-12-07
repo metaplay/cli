@@ -7,6 +7,7 @@ package cmd
 import (
 	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/internal/tui"
+	"github.com/metaplay/cli/pkg/adminapi"
 	"github.com/metaplay/cli/pkg/styles"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
@@ -116,20 +117,21 @@ func (o *gameConfigPublishOpts) Run(cmd *cobra.Command) error {
 		}
 	}
 
-	client, envConfig, err := resolveGameConfigAdminClient(ctx, project, o.argEnvironment)
+	client, envConfig, err := resolveAdminAPIClient(ctx, project, o.argEnvironment)
 	if err != nil {
 		return err
 	}
 
-	policy, err := fetchGameConfigPolicy(ctx, client)
+	tooling, err := client.FetchToolingPolicy(ctx)
 	if err != nil {
 		return err
 	}
-	op := gameConfigOpPublish
+	policy := tooling.GameConfig
+	op := toolingOpPublish
 	if o.flagID != "" {
-		op = gameConfigOpPublishByID
+		op = toolingOpPublishByID
 	}
-	if err := checkGameConfigPolicy(policy, op); err != nil {
+	if err := checkToolingPolicy(policy, op, gameConfigToolingResource); err != nil {
 		return err
 	}
 
@@ -149,7 +151,7 @@ func (o *gameConfigPublishOpts) Run(cmd *cobra.Command) error {
 	log.Info().Msgf("Kick clients: %s", styles.RenderTechnical(kickClients))
 	log.Info().Msg("")
 
-	confirmed, err := confirmGameConfigPublish(gameConfigPublishPrompt(policy, envConfig.Name), o.flagYes, tui.IsInteractiveMode(), askConfirmGameConfigPublish(ctx))
+	confirmed, err := confirmToolingPublish(toolingPublishPrompt(policy, gameConfigToolingResource, envConfig.Name), gameConfigToolingResource, o.flagYes, tui.IsInteractiveMode(), askConfirmDefaultNo(ctx))
 	if err != nil {
 		return err
 	}
@@ -160,13 +162,13 @@ func (o *gameConfigPublishOpts) Run(cmd *cobra.Command) error {
 
 	id := o.flagID
 	if id != "" {
-		err = publishGameConfigByID(ctx, client, id, o.flagKickClients)
+		err = client.PublishGameConfigByID(ctx, id, o.flagKickClients)
 	} else {
-		id, err = uploadGameConfig(ctx, client, archive, gameConfigUploadParams{
-			name:                 o.flagName,
-			description:          o.flagDescription,
-			publish:              true,
-			kickConnectedClients: o.flagKickClients,
+		id, err = client.UploadGameConfig(ctx, archive, adminapi.GameConfigUploadParams{
+			Name:                 o.flagName,
+			Description:          o.flagDescription,
+			Publish:              true,
+			KickConnectedClients: o.flagKickClients,
 		})
 	}
 	if err != nil {

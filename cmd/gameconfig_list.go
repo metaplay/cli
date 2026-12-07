@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/metaplay/cli/pkg/adminapi"
 	"github.com/metaplay/cli/pkg/styles"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
@@ -68,12 +69,12 @@ func (o *gameConfigListOpts) Run(cmd *cobra.Command) error {
 		return err
 	}
 
-	client, _, err := resolveGameConfigAdminClient(cmd.Context(), project, o.argEnvironment)
+	client, _, err := resolveAdminAPIClient(cmd.Context(), project, o.argEnvironment)
 	if err != nil {
 		return err
 	}
 
-	entries, err := listGameConfigs(cmd.Context(), client, o.flagShowArchived)
+	entries, err := client.ListGameConfigs(cmd.Context(), o.flagShowArchived)
 	if err != nil {
 		return err
 	}
@@ -90,7 +91,7 @@ func (o *gameConfigListOpts) Run(cmd *cobra.Command) error {
 }
 
 // renderGameConfigTable lays out the game configs as a text table, marking the active one.
-func renderGameConfigTable(entries []gameConfigEntry) []string {
+func renderGameConfigTable(entries []adminapi.GameConfigEntry) []string {
 	columns := []textColumn{
 		{heading: " ", style: styles.RenderSuccess},
 		{heading: "ID", style: styles.RenderTechnical},

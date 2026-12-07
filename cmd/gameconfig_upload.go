@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"github.com/metaplay/cli/pkg/adminapi"
 	"github.com/metaplay/cli/pkg/styles"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
@@ -86,16 +87,16 @@ func (o *gameConfigUploadOpts) Run(cmd *cobra.Command) error {
 		return err
 	}
 
-	client, envConfig, err := resolveGameConfigAdminClient(ctx, project, o.argEnvironment)
+	client, envConfig, err := resolveAdminAPIClient(ctx, project, o.argEnvironment)
 	if err != nil {
 		return err
 	}
 
-	policy, err := fetchGameConfigPolicy(ctx, client)
+	policy, err := client.FetchToolingPolicy(ctx)
 	if err != nil {
 		return err
 	}
-	if err := checkGameConfigPolicy(policy, gameConfigOpUpload); err != nil {
+	if err := checkToolingPolicy(policy.GameConfig, toolingOpUpload, gameConfigToolingResource); err != nil {
 		return err
 	}
 
@@ -106,9 +107,9 @@ func (o *gameConfigUploadOpts) Run(cmd *cobra.Command) error {
 	log.Info().Msgf("Environment: %s", styles.RenderTechnical(envConfig.Name))
 	log.Info().Msg("")
 
-	id, err := uploadGameConfig(ctx, client, archive, gameConfigUploadParams{
-		name:        o.flagName,
-		description: o.flagDescription,
+	id, err := client.UploadGameConfig(ctx, archive, adminapi.GameConfigUploadParams{
+		Name:        o.flagName,
+		Description: o.flagDescription,
 	})
 	if err != nil {
 		return err
