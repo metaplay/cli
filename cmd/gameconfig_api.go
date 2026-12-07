@@ -1,0 +1,339 @@
+/*
+ * Copyright Metaplay. Licensed under the Apache-2.0 license.
+ */
+
+package cmd
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/go-resty/resty/v2"
+	clierrors "github.com/metaplay/cli/internal/errors"
+	"github.com/metaplay/cli/internal/tui"
+	"github.com/metaplay/cli/internal/version"
+	"github.com/metaplay/cli/pkg/auth"
+	"github.com/metaplay/cli/pkg/metahttp"
+	"github.com/metaplay/cli/pkg/metaproj"
+	"github.com/metaplay/cli/pkg/styles"
+	"github.com/rs/zerolog/log"
+)
+
+// Value of the 'client' query parameter in game config uploads and publishes, which the
+// server records as the origin of the game config.
+const gameConfigClientName = "metaplay-cli"
+
+// gameConfigAdminClient makes the game config requests to an environment's admin API.
+type gameConfigAdminClient struct {
+	// Client for reads, which retries transient failures.
+	reader *resty.Client
+	// Client for uploads and publishes, which does not retry: a request that failed with a
+	// server error may still have taken effect, and repeating a publish is not harmless.
+	writer *resty.Client
+}
+
+func newGameConfigAdminClient(tokenSet *auth.TokenSet, baseURL string) *gameConfigAdminClient {
+	writer := resty.New().
+		SetAuthToken(tokenSet.AccessToken).
+		SetBaseURL(baseURL).
+		SetHeader("accept", "application/json").
+		SetHeader("X-Application-Name", fmt.Sprintf("MetaplayCLI/%s", version.AppVersion))
+	return &gameConfigAdminClient{
+		reader: metahttp.NewJSONClient(tokenSet, baseURL).Resty,
+		writer: writer,
+	}
+}
+
+// resolveGameConfigAdminClient resolves the target environment and returns a client for its
+// admin API.
+func resolveGameConfigAdminClient(ctx context.Context, project *metaproj.MetaplayProject, environment string) (*gameConfigAdminClient, *metaproj.ProjectEnvironmentConfig, error) {
+	envConfig, tokenSet, err := resolveEnvironment(ctx, project, environment)
+	if err != nil {
+		return nil, nil, err
+	}
+	return newGameConfigAdminClient(tokenSet, getAdminAPIBaseURL(envConfig)), envConfig, nil
+}
+
+// adminAPIError returns an error for a failed admin API response. The server reports errors
+// as {"error":{"message":"...","details":"..."}}; other bodies are shown as they are.
+func adminAPIError(action string, resp *resty.Response) error {
+	var body struct {
+		Error struct {
+			Message string `json:"message"`
+			Details string `json:"details"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(resp.Body(), &body); err == nil && body.Error.Message != "" {
+		cliErr := clierrors.Newf("%s: %s", action, body.Error.Message)
+		if body.Error.Details != "" {
+			cliErr = cliErr.WithDetails(body.Error.Details)
+		}
+		return cliErr
+	}
+
+	cliErr := clierrors.Newf("%s: the server responded with status %d", action, resp.StatusCode())
+	if text := strings.TrimSpace(resp.String()); text != "" {
+		const maxLength = 1000
+		if len(text) > maxLength {
+			text = text[:maxLength] + "..."
+		}
+		cliErr = cliErr.WithDetails(text)
+	}
+	switch resp.StatusCode() {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		cliErr = cliErr.WithSuggestion("Check that you have the permissions to manage game configs in this environment")
+	}
+	return cliErr
+}
+
+// GAME CONFIG POLICY
+
+// gameConfigPolicy is the game server's policy on what tools may do to game configs.
+type gameConfigPolicy struct {
+	AllowUpload       bool    `json:"allowUpload"`
+	AllowPublish      bool    `json:"allowPublish"`
+	PublishPromptText *string `json:"publishPromptText"`
+}
+
+// fetchGameConfigPolicy returns the server's game config tooling policy, or nil if the server
+// does not report one. Servers from before the policy endpoint respond with 404.
+func fetchGameConfigPolicy(ctx context.Context, client *gameConfigAdminClient) (*gameConfigPolicy, error) {
+	resp, err := client.reader.R().SetContext(ctx).Get("/api/config/tooling")
+	if err != nil {
+		return nil, clierrors.Wrap(err, "Failed to fetch the game server's tooling policy")
+	}
+	if resp.StatusCode() == http.StatusNotFound {
+		log.Debug().Msg("The game server has no tooling policy endpoint (older SDK version); skipping the policy check")
+		return nil, nil
+	}
+	if resp.IsError() {
+		return nil, adminAPIError("Failed to fetch the game server's tooling policy", resp)
+	}
+
+	var body struct {
+		GameConfigPolicy *gameConfigPolicy `json:"gameConfigPolicy"`
+	}
+	if err := json.Unmarshal(resp.Body(), &body); err != nil {
+		return nil, clierrors.Wrap(err, "Failed to parse the game server's tooling policy")
+	}
+	return body.GameConfigPolicy, nil
+}
+
+// gameConfigOperation is an operation subject to the game config policy.
+type gameConfigOperation int
+
+const (
+	gameConfigOpUpload gameConfigOperation = iota
+	gameConfigOpPublish
+)
+
+// checkGameConfigPolicy returns an error if the policy forbids the operation. A nil policy
+// (server without one) allows everything.
+func checkGameConfigPolicy(policy *gameConfigPolicy, op gameConfigOperation) error {
+	if policy == nil {
+		return nil
+	}
+	if !policy.AllowUpload {
+		return clierrors.New("The game server's tooling policy does not allow uploading game configs from tools").
+			WithSuggestion("Upload the game config from the LiveOps Dashboard, or ask the project's admins to change the policy")
+	}
+	if op == gameConfigOpPublish && !policy.AllowPublish {
+		return clierrors.New("The game server's tooling policy does not allow publishing game configs from tools").
+			WithSuggestion("Upload the game config with 'metaplay gameconfig upload' and then publish it from the LiveOps Dashboard")
+	}
+	return nil
+}
+
+// gameConfigPublishPrompt returns the text to confirm a publish with, or "" if no confirmation
+// is needed. The server's policy decides; a server without a policy always gets a confirmation.
+func gameConfigPublishPrompt(policy *gameConfigPolicy, envName string) string {
+	if policy == nil {
+		return fmt.Sprintf("This publishes the game config to environment '%s', where it takes effect immediately.", envName)
+	}
+	if policy.PublishPromptText != nil {
+		return strings.TrimSpace(*policy.PublishPromptText)
+	}
+	return ""
+}
+
+// confirmGameConfigPublish asks the user to confirm a publish with promptText, unless promptText
+// is empty or flagYes is set. Returns false if the user declined. Without a terminal to ask on,
+// --yes is required.
+func confirmGameConfigPublish(promptText string, flagYes bool, interactive bool, ask func(question string) (bool, error)) (bool, error) {
+	if promptText == "" || flagYes {
+		return true, nil
+	}
+	if !interactive {
+		return false, clierrors.NewUsageError("Publishing requires confirmation, which cannot be asked in non-interactive mode").
+			WithSuggestion("Pass --yes to confirm the publish").
+			WithDetails(promptText)
+	}
+	log.Info().Msg(styles.RenderWarning(promptText))
+	log.Info().Msg("")
+	return ask("Publish the game config?")
+}
+
+// askConfirmGameConfigPublish asks a yes/no question in the terminal, defaulting to no.
+func askConfirmGameConfigPublish(ctx context.Context) func(question string) (bool, error) {
+	return func(question string) (bool, error) {
+		return tui.DoConfirmQuestionDefaultNo(ctx, question)
+	}
+}
+
+// GAME CONFIG REQUESTS
+
+// gameConfigEntry is a game config in an environment, as listed by the admin API. The
+// timestamps and status are kept raw, so that a format change does not break listing.
+type gameConfigEntry struct {
+	ID               string          `json:"id"`
+	Name             string          `json:"name"`
+	Description      string          `json:"description"`
+	IsActive         bool            `json:"isActive"`
+	IsArchived       bool            `json:"isArchived"`
+	BestEffortStatus json.RawMessage `json:"bestEffortStatus"`
+	BuildStartedAt   json.RawMessage `json:"buildStartedAt"`
+	PublishedAt      json.RawMessage `json:"publishedAt"`
+}
+
+// listGameConfigs returns the game configs in the environment.
+func listGameConfigs(ctx context.Context, client *gameConfigAdminClient, showArchived bool) ([]gameConfigEntry, error) {
+	req := client.reader.R().SetContext(ctx)
+	if showArchived {
+		req.SetQueryParam("showArchived", "true")
+	}
+	resp, err := req.Get("/api/gameConfig")
+	if err != nil {
+		return nil, clierrors.Wrap(err, "Failed to list game configs")
+	}
+	if resp.IsError() {
+		return nil, adminAPIError("Failed to list game configs", resp)
+	}
+	var entries []gameConfigEntry
+	if err := json.Unmarshal(resp.Body(), &entries); err != nil {
+		return nil, clierrors.Wrap(err, "Failed to parse the list of game configs")
+	}
+	return entries, nil
+}
+
+// gameConfigUploadParams are the options of a game config archive upload.
+type gameConfigUploadParams struct {
+	name                 string
+	description          string
+	publish              bool // Set the uploaded game config as the active one
+	kickConnectedClients bool // Only used when publishing
+}
+
+// uploadGameConfig uploads a game config archive and returns the new game config's id. When
+// params.publish is set, the upload is also published, provided the active game config has not
+// changed since the archive's parent was built.
+func uploadGameConfig(ctx context.Context, client *gameConfigAdminClient, archive []byte, params gameConfigUploadParams) (string, error) {
+	query := url.Values{}
+	query.Set("client", gameConfigClientName)
+	query.Set("setAsActive", strconv.FormatBool(params.publish))
+	if params.publish {
+		query.Set("parentMustMatchActive", "true")
+		query.Set("kickConnectedClients", strconv.FormatBool(params.kickConnectedClients))
+	}
+	if params.name != "" {
+		query.Set("name", params.name)
+	}
+	if params.description != "" {
+		query.Set("description", params.description)
+	}
+
+	action := "Failed to upload the game config"
+	if params.publish {
+		action = "Failed to publish the game config"
+	}
+
+	resp, err := client.writer.R().
+		SetContext(ctx).
+		SetQueryParamsFromValues(query).
+		SetHeader("Content-Type", "application/octet-stream").
+		SetBody(archive).
+		Post("/api/gameConfig")
+	if err != nil {
+		return "", clierrors.Wrap(err, action)
+	}
+	if resp.IsError() {
+		return "", adminAPIError(action, resp)
+	}
+
+	var body struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(resp.Body(), &body); err != nil || body.ID == "" {
+		return "", clierrors.Newf("%s: unexpected response from the server", action).
+			WithDetails(strings.TrimSpace(resp.String()))
+	}
+	return body.ID, nil
+}
+
+// publishGameConfigByID publishes a game config that is already in the environment.
+func publishGameConfigByID(ctx context.Context, client *gameConfigAdminClient, id string, kickConnectedClients bool) error {
+	resp, err := client.writer.R().
+		SetContext(ctx).
+		SetQueryParam("client", gameConfigClientName).
+		SetQueryParam("kickConnectedClients", strconv.FormatBool(kickConnectedClients)).
+		SetHeader("Content-Type", "application/json").
+		SetBody(map[string]string{"id": id}).
+		Post("/api/gameConfig/publish")
+	if err != nil {
+		return clierrors.Wrap(err, "Failed to publish the game config")
+	}
+	if resp.IsError() {
+		return adminAPIError("Failed to publish the game config", resp)
+	}
+	return nil
+}
+
+// Id the admin API accepts for the active game config.
+const activeGameConfigID = "$active"
+
+// downloadGameConfig downloads a game config archive. id is a game config id, or
+// activeGameConfigID. Returns the archive and the id of the downloaded game config.
+func downloadGameConfig(ctx context.Context, client *gameConfigAdminClient, id string) ([]byte, string, error) {
+	resp, err := client.reader.R().
+		SetContext(ctx).
+		SetHeader("accept", "application/octet-stream").
+		Get("/api/gameConfig/" + url.PathEscape(id) + "/download")
+	if err != nil {
+		return nil, "", clierrors.Wrap(err, "Failed to download the game config")
+	}
+	if resp.IsError() {
+		return nil, "", adminAPIError("Failed to download the game config", resp)
+	}
+	return resp.Body(), resp.Header().Get("GameConfig-Id"), nil
+}
+
+// readGameConfigArchive reads a game config archive file to upload.
+func readGameConfigArchive(path string) ([]byte, error) {
+	archive, err := os.ReadFile(path)
+	if err != nil {
+		return nil, clierrors.Wrapf(err, "Failed to read game config archive '%s'", path).
+			WithSuggestion("Build the archive with 'metaplay gameconfig build', or give the path of an archive")
+	}
+	if len(archive) == 0 {
+		return nil, clierrors.Newf("Game config archive '%s' is empty", path)
+	}
+	return archive, nil
+}
+
+// resolveGameConfigUploadFile returns the archive file to upload: fileArg if given, otherwise
+// the project's static archive.
+func resolveGameConfigUploadFile(project *metaproj.MetaplayProject, fileArg string) (string, error) {
+	if fileArg != "" {
+		return absGameConfigPath(fileArg)
+	}
+	if project == nil {
+		return "", clierrors.NewUsageError("No game config archive given, and no metaplay-project.yaml found to find the default archive from").
+			WithSuggestion("Give the path of the archive as FILE, or run the command in a Metaplay project")
+	}
+	return resolveGameConfigStaticArchive(project, "")
+}
