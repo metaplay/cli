@@ -31,7 +31,8 @@ func init() {
 			archives.
 
 			The source directory defaults to 'gameConfig.sourceDir' in metaplay-project.yaml.
-			A --sources path is relative to the working directory.
+			A --sources path is relative to the working directory. A project whose build reads
+			no local files, such as one built from Google Sheets, needs neither.
 
 			This command runs the project's game server:
 			Backend/Server$ dotnet run -- --MetaplayGameConfig validate ...
@@ -53,7 +54,7 @@ func init() {
 	gameConfigCmd.AddCommand(cmd)
 
 	flags := cmd.Flags()
-	flags.StringVar(&o.flagSources, "sources", "", "Directory of the game config source files (default: 'gameConfig.sourceDir' in metaplay-project.yaml)")
+	flags.StringVar(&o.flagSources, "sources", "", gameConfigSourcesFlagUsage)
 }
 
 func (o *gameConfigValidateOpts) Prepare(cmd *cobra.Command, args []string) error {
@@ -74,7 +75,7 @@ func (o *gameConfigValidateOpts) Run(cmd *cobra.Command) error {
 	log.Info().Msg("")
 	log.Info().Msg(styles.RenderTitle("Validate Game Config"))
 	log.Info().Msg("")
-	log.Info().Msgf("Sources: %s", styles.RenderTechnical(sourceDir))
+	log.Info().Msgf("Source files: %s", renderGameConfigSourceDir(sourceDir))
 	log.Info().Msg("")
 
 	if err := runGameConfigServer(cmd.Context(), project, "validate", gameConfigServerOptions{sources: sourceDir}); err != nil {

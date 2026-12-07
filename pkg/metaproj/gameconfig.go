@@ -39,13 +39,13 @@ func validateGameConfigConfig(config *GameConfigConfig) error {
 }
 
 // GetGameConfigSourceDir returns the game config source directory from 'gameConfig.sourceDir',
-// relative to the working directory. Errors if it is not configured.
-func (project *MetaplayProject) GetGameConfigSourceDir() (string, error) {
+// relative to the working directory, or "" if it is not configured. A project whose game config
+// build reads no local files, such as one built from Google Sheets, has none.
+func (project *MetaplayProject) GetGameConfigSourceDir() string {
 	if project.Config.GameConfig == nil || project.Config.GameConfig.SourceDir == "" {
-		return "", clierrors.New("Game config source directory is not configured").
-			WithSuggestion("Set 'gameConfig.sourceDir' in metaplay-project.yaml, or pass --sources")
+		return ""
 	}
-	return filepath.Join(project.RelativeDir, project.Config.GameConfig.SourceDir), nil
+	return filepath.Join(project.RelativeDir, project.Config.GameConfig.SourceDir)
 }
 
 // GetGameConfigStaticArchive returns the path of the static (server) game config archive,

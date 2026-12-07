@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -233,11 +234,6 @@ func TestResolveGameConfigArchiveOptions_Errors(t *testing.T) {
 		wantMessage string
 	}{
 		{
-			name:        "no source dir configured",
-			yaml:        "backendDir: Backend\nunityProjectDir: Unity\n",
-			wantMessage: "Game config source directory is not configured",
-		},
-		{
 			name:        "source dir does not exist",
 			yaml:        "backendDir: Backend\nunityProjectDir: Unity\ngameConfig:\n  sourceDir: Missing\n",
 			wantMessage: "does not exist",
@@ -262,6 +258,22 @@ func TestResolveGameConfigArchiveOptions_Errors(t *testing.T) {
 				t.Errorf("got error %v, want it to contain %q", err, test.wantMessage)
 			}
 		})
+	}
+}
+
+// A project built from Google Sheets has no source directory. The game server reports it if
+// the build turns out to read local files.
+func TestResolveGameConfigArchiveOptions_NoSourceDir(t *testing.T) {
+	project, _ := newGameConfigCmdTestProject(t, "backendDir: Backend\nunityProjectDir: Unity\n")
+	opts, err := resolveGameConfigArchiveOptions(project, "", "", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if opts.sources != "" {
+		t.Errorf("got sources %q, want none", opts.sources)
+	}
+	if args := gameConfigServerArgs("build", opts); slices.Contains(args, "--sources") {
+		t.Errorf("got args %v, want no --sources", args)
 	}
 }
 

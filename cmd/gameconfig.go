@@ -42,10 +42,17 @@ var gameConfigCmd = &cobra.Command{
 		    sharedArchives:
 		      - WebClient/wwwroot/Assets/SharedGameConfig.mpa
 
-		The paths are relative to metaplay-project.yaml. Only sourceDir is required:
+		The paths are relative to metaplay-project.yaml:
+		- sourceDir is the directory of the local source files. It is needed only if the
+		  game config build reads local files.
 		- staticArchive defaults to Server/GameConfig/StaticGameConfig.mpa in the backend directory.
 		- sharedArchives defaults to Assets/StreamingAssets/SharedGameConfig.mpa in the Unity
 		  project, if 'unityProjectDir' is set.
+
+		The build reads the sources the game's GameConfigBuildIntegration lists first: local
+		files by default, or a Google Sheet. Google Sheets are fetched with the service
+		account of the game server's 'GoogleSheets' runtime options, for example
+		'GoogleSheets:CredentialsPath' in Backend/Server/Config/Options.local.yaml.
 	`),
 }
 
@@ -194,14 +201,15 @@ func absGameConfigPath(path string) (string, error) {
 }
 
 // resolveGameConfigSourceDir returns the absolute game config source directory: flagSources if
-// set, otherwise the project's 'gameConfig.sourceDir'. The directory must exist.
+// set, otherwise the project's 'gameConfig.sourceDir'. The directory must exist. Returns "" if
+// neither is set: the game server then reports it if the build reads local files.
 func resolveGameConfigSourceDir(project *metaproj.MetaplayProject, flagSources string) (string, error) {
 	sourceDir := flagSources
 	if sourceDir == "" {
-		var err error
-		if sourceDir, err = project.GetGameConfigSourceDir(); err != nil {
-			return "", err
-		}
+		sourceDir = project.GetGameConfigSourceDir()
+	}
+	if sourceDir == "" {
+		return "", nil
 	}
 	absDir, err := absGameConfigPath(sourceDir)
 	if err != nil {
@@ -277,7 +285,7 @@ type gameConfigArchiveFlags struct {
 
 // register adds the flags to a command. verb says what the command does to the archives.
 func (f *gameConfigArchiveFlags) register(flags *pflag.FlagSet, verb string) {
-	flags.StringVar(&f.flagSources, "sources", "", "Directory of the game config source files (default: 'gameConfig.sourceDir' in metaplay-project.yaml)")
+	flags.StringVar(&f.flagSources, "sources", "", gameConfigSourcesFlagUsage)
 	flags.StringVar(&f.flagStatic, "static", "", fmt.Sprintf("Path of the static (server) archive to %s (default: 'gameConfig.staticArchive' in metaplay-project.yaml)", verb))
 	flags.StringArrayVar(&f.flagShared, "shared", nil, fmt.Sprintf("Path of a shared (client) archive to %s; repeat for several (default: 'gameConfig.sharedArchives' in metaplay-project.yaml)", verb))
 }
@@ -308,9 +316,21 @@ func (f *gameConfigArchiveFlags) run(ctx context.Context, subcommand, title, suc
 	return nil
 }
 
+// gameConfigSourcesFlagUsage is the usage text of the --sources flag.
+const gameConfigSourcesFlagUsage = "Directory of the local game config source files, if the build reads any (default: 'gameConfig.sourceDir' in metaplay-project.yaml)"
+
+// renderGameConfigSourceDir returns the source directory for logging. The game server prints
+// the sources the build reads, so a project without local files needs no more than this.
+func renderGameConfigSourceDir(sourceDir string) string {
+	if sourceDir == "" {
+		return "none configured"
+	}
+	return styles.RenderTechnical(sourceDir)
+}
+
 // logGameConfigArchives logs the source directory and archive paths of a build or verify.
 func logGameConfigArchives(opts gameConfigServerOptions) {
-	log.Info().Msgf("Sources:        %s", styles.RenderTechnical(opts.sources))
+	log.Info().Msgf("Source files:   %s", renderGameConfigSourceDir(opts.sources))
 	log.Info().Msgf("Static archive: %s", styles.RenderTechnical(opts.staticArchive))
 	for _, shared := range opts.sharedArchives {
 		log.Info().Msgf("Shared archive: %s", styles.RenderTechnical(shared))

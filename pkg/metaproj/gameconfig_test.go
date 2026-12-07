@@ -61,12 +61,8 @@ gameConfig:
 `)
 	root := filepath.Join("some", "project")
 
-	sourceDir, err := project.GetGameConfigSourceDir()
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if want := filepath.Join(root, "GameConfigSource"); sourceDir != want {
-		t.Errorf("source dir: got %q, want %q", sourceDir, want)
+	if got, want := project.GetGameConfigSourceDir(), filepath.Join(root, "GameConfigSource"); got != want {
+		t.Errorf("source dir: got %q, want %q", got, want)
 	}
 
 	if got, want := project.GetGameConfigStaticArchive(), filepath.Join(root, "Custom", "Static.mpa"); got != want {
@@ -91,8 +87,8 @@ unityProjectDir: UnityClient
 `)
 	root := filepath.Join("some", "project")
 
-	if _, err := project.GetGameConfigSourceDir(); err == nil || !strings.Contains(err.Error(), "not configured") {
-		t.Errorf("source dir: expected 'not configured' error, got %v", err)
+	if got := project.GetGameConfigSourceDir(); got != "" {
+		t.Errorf("source dir: got %q, want none", got)
 	}
 
 	if got, want := project.GetGameConfigStaticArchive(), filepath.Join(root, "Backend", "Server", "GameConfig", "StaticGameConfig.mpa"); got != want {
