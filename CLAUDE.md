@@ -43,7 +43,7 @@ This is a Go CLI tool for managing Metaplay game server projects. It uses the Co
 Commands are organized into groups in `cmd/root.go`:
 - **Core workflows**: `build`, `debug`, `deploy`, `dev`, `test`
 - **Manage project**: `init`, `update`
-- **Manage resources**: `database`, `get`, `image`, `secrets`, `remove`
+- **Manage resources**: `database`, `gameconfig`, `get`, `image`, `secrets`, `remove`
 - **Other**: `auth`, `version`
 
 ### Global Flags

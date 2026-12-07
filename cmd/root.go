@@ -265,6 +265,7 @@ func init() {
 
 	// Manage resources:
 	databaseCmd.GroupID = "manage"
+	gameConfigCmd.GroupID = "manage"
 	getCmd.GroupID = "manage"
 	imageCmd.GroupID = "manage"
 	secretsCmd.GroupID = "manage"

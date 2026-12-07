@@ -51,6 +51,15 @@ type WebClientConfig struct {
 	sitedeploy.Config `yaml:",inline"`
 }
 
+// GameConfigConfig configures where the game config sources and the built archives are, for the
+// 'metaplay gameconfig' commands ($.gameConfig in metaplay-project.yaml). All paths are relative
+// to metaplay-project.yaml.
+type GameConfigConfig struct {
+	SourceDir      string   `yaml:"sourceDir"`                // Directory of the game config source files
+	StaticArchive  string   `yaml:"staticArchive,omitempty"`  // The full (server) archive; see GetGameConfigStaticArchive() for the default
+	SharedArchives []string `yaml:"sharedArchives,omitempty"` // The shared (client) archive copies; see GetGameConfigSharedArchives() for the default
+}
+
 // Metaplay project config file, named `metaplay-project.yaml`.
 // Note: When adding new fields, remember to update ValidateProjectConfig().
 type ProjectConfig struct {
@@ -82,6 +91,8 @@ type ProjectConfig struct {
 	IntegrationTests *IntegrationTestsConfig `yaml:"integrationTests,omitempty"`
 
 	WebClients []WebClientConfig `yaml:"webClients,omitempty"`
+
+	GameConfig *GameConfigConfig `yaml:"gameConfig,omitempty"`
 
 	Environments []ProjectEnvironmentConfig `yaml:"environments"`
 }

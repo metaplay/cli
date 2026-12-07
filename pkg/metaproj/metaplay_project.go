@@ -495,6 +495,12 @@ func ValidateProjectConfig(projectDir string, config *ProjectConfig) error {
 		}
 	}
 
+	// Validate game config paths. They are not required to exist: the archives are build
+	// output, and only the commands that read the sources need the source directory.
+	if err := validateGameConfigConfig(config.GameConfig); err != nil {
+		return err
+	}
+
 	// Validate environments.
 	for endNdx, envConfig := range config.Environments {
 		envName := envConfig.Name

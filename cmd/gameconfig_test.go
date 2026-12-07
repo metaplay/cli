@@ -1,0 +1,275 @@
+/*
+ * Copyright Metaplay. Licensed under the Apache-2.0 license.
+ */
+
+package cmd
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+
+	clierrors "github.com/metaplay/cli/internal/errors"
+	"github.com/metaplay/cli/pkg/metaproj"
+	"gopkg.in/yaml.v3"
+)
+
+func TestGameConfigServerArgs(t *testing.T) {
+	tests := []struct {
+		name       string
+		subcommand string
+		opts       gameConfigServerOptions
+		want       []string
+	}{
+		{
+			name:       "build with two shared archives",
+			subcommand: "build",
+			opts: gameConfigServerOptions{
+				sources:        "/p/Src",
+				staticArchive:  "/p/Static.mpa",
+				sharedArchives: []string{"/p/a/Shared.mpa", "/p/b/Shared.mpa"},
+			},
+			want: []string{"run", "--", "--MetaplayGameConfig", "build", "--sources", "/p/Src", "--static", "/p/Static.mpa", "--shared", "/p/a/Shared.mpa", "--shared", "/p/b/Shared.mpa"},
+		},
+		{
+			name:       "validate",
+			subcommand: "validate",
+			opts:       gameConfigServerOptions{sources: "/p/Src"},
+			want:       []string{"run", "--", "--MetaplayGameConfig", "validate", "--sources", "/p/Src"},
+		},
+		{
+			name:       "verify",
+			subcommand: "verify",
+			opts: gameConfigServerOptions{
+				sources:        "/p/Src",
+				staticArchive:  "/p/Static.mpa",
+				sharedArchives: []string{"/p/Shared.mpa"},
+			},
+			want: []string{"run", "--", "--MetaplayGameConfig", "verify", "--sources", "/p/Src", "--static", "/p/Static.mpa", "--shared", "/p/Shared.mpa"},
+		},
+		{
+			name:       "print",
+			subcommand: "print",
+			opts:       gameConfigServerOptions{archive: "/p/My Archive.mpa"},
+			want:       []string{"run", "--", "--MetaplayGameConfig", "print", "--archive", "/p/My Archive.mpa"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := gameConfigServerArgs(test.subcommand, test.opts)
+			if !reflect.DeepEqual(got, test.want) {
+				t.Errorf("got %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+// TestGameConfigHelperProcess is not a real test: exitErrorWithCode runs it in a child process
+// to get an *exec.ExitError with a chosen exit code.
+func TestGameConfigHelperProcess(t *testing.T) {
+	code := os.Getenv("GAMECONFIG_HELPER_EXIT_CODE")
+	if code == "" {
+		return
+	}
+	exitCode, _ := strconv.Atoi(code)
+	os.Exit(exitCode)
+}
+
+func exitErrorWithCode(t *testing.T, exitCode int) error {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestGameConfigHelperProcess$")
+	cmd.Env = append(os.Environ(), fmt.Sprintf("GAMECONFIG_HELPER_EXIT_CODE=%d", exitCode))
+	err := cmd.Run()
+	if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+		t.Fatalf("expected an *exec.ExitError, got %v", err)
+	}
+	// Wrap like execChildInteractive does.
+	return fmt.Errorf("binary exited with error: %w", err)
+}
+
+func TestGameConfigServerError(t *testing.T) {
+	if err := gameConfigServerError("build", nil); err != nil {
+		t.Errorf("nil error: got %v", err)
+	}
+
+	tests := []struct {
+		name        string
+		subcommand  string
+		exitCode    int
+		wantMessage string
+	}{
+		{"build failure", "build", 1, "Game config build failed"},
+		{"validation failure", "validate", 1, "Game config validation failed"},
+		{"verify mismatch", "verify", 1, "do not match the sources"},
+		{"print failure", "print", 1, "Game config print failed"},
+		{"usage error", "build", 2, "rejected the 'gameconfig build' arguments"},
+		{"other exit code", "verify", 3, "Failed to run the game server's game config verify"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := gameConfigServerError(test.subcommand, exitErrorWithCode(t, test.exitCode))
+			cliErr, ok := clierrors.AsCLIError(err)
+			if !ok {
+				t.Fatalf("expected a CLIError, got %T: %v", err, err)
+			}
+			if !strings.Contains(cliErr.Message, test.wantMessage) {
+				t.Errorf("got message %q, want it to contain %q", cliErr.Message, test.wantMessage)
+			}
+			if clierrors.GetExitCode(err) != 1 {
+				t.Errorf("got CLI exit code %d, want 1", clierrors.GetExitCode(err))
+			}
+		})
+	}
+
+	t.Run("interrupt passes through", func(t *testing.T) {
+		signaled := &SignaledError{Signal: syscall.SIGTERM, Err: errors.New("binary exited with error")}
+		if err := gameConfigServerError("build", signaled); err != signaled { //nolint:errorlint // identity is the point
+			t.Errorf("got %v, want the SignaledError unchanged", err)
+		}
+	})
+}
+
+// newGameConfigCmdTestProject creates a project in a temporary working directory, with the
+// project at 'proj' and its config parsed from yamlText.
+func newGameConfigCmdTestProject(t *testing.T, yamlText string) (*metaproj.MetaplayProject, string) {
+	t.Helper()
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+	// Resolve symlinks (eg, macOS /var -> /private/var) so that expected paths match filepath.Abs.
+	workDir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(workDir, "proj", "GameConfigSource"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(workDir, "OtherSource"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	project := newGameConfigTestProjectFromYAML(t, "proj", yamlText)
+	return project, workDir
+}
+
+func newGameConfigTestProjectFromYAML(t *testing.T, relativeDir string, yamlText string) *metaproj.MetaplayProject {
+	t.Helper()
+	var config metaproj.ProjectConfig
+	if err := yaml.Unmarshal([]byte(yamlText), &config); err != nil {
+		t.Fatalf("failed to parse project config: %v", err)
+	}
+	project, err := metaproj.NewMetaplayProject(relativeDir, &config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return project
+}
+
+func TestResolveGameConfigArchiveOptions_FromProject(t *testing.T) {
+	project, workDir := newGameConfigCmdTestProject(t, `
+backendDir: Backend
+gameConfig:
+  sourceDir: GameConfigSource
+  sharedArchives:
+    - WebClient/wwwroot/SharedGameConfig.mpa
+    - Client/SharedGameConfig.mpa
+`)
+	opts, err := resolveGameConfigArchiveOptions(project, "", "", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := gameConfigServerOptions{
+		sources:       filepath.Join(workDir, "proj", "GameConfigSource"),
+		staticArchive: filepath.Join(workDir, "proj", "Backend", "Server", "GameConfig", "StaticGameConfig.mpa"),
+		sharedArchives: []string{
+			filepath.Join(workDir, "proj", "WebClient", "wwwroot", "SharedGameConfig.mpa"),
+			filepath.Join(workDir, "proj", "Client", "SharedGameConfig.mpa"),
+		},
+	}
+	if !reflect.DeepEqual(opts, want) {
+		t.Errorf("got %+v, want %+v", opts, want)
+	}
+}
+
+func TestResolveGameConfigArchiveOptions_FlagsOverrideProject(t *testing.T) {
+	project, workDir := newGameConfigCmdTestProject(t, `
+backendDir: Backend
+gameConfig:
+  sourceDir: GameConfigSource
+  staticArchive: Static.mpa
+  sharedArchives:
+    - Shared.mpa
+`)
+	absShared := filepath.Join(workDir, "abs", "Shared.mpa")
+	opts, err := resolveGameConfigArchiveOptions(project, "OtherSource", filepath.Join("out", "Static.mpa"), []string{"Shared1.mpa", absShared})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// Flag paths are relative to the working directory, not to the project.
+	want := gameConfigServerOptions{
+		sources:        filepath.Join(workDir, "OtherSource"),
+		staticArchive:  filepath.Join(workDir, "out", "Static.mpa"),
+		sharedArchives: []string{filepath.Join(workDir, "Shared1.mpa"), absShared},
+	}
+	if !reflect.DeepEqual(opts, want) {
+		t.Errorf("got %+v, want %+v", opts, want)
+	}
+}
+
+func TestResolveGameConfigArchiveOptions_Errors(t *testing.T) {
+	tests := []struct {
+		name        string
+		yaml        string
+		flagSources string
+		wantMessage string
+	}{
+		{
+			name:        "no source dir configured",
+			yaml:        "backendDir: Backend\nunityProjectDir: Unity\n",
+			wantMessage: "Game config source directory is not configured",
+		},
+		{
+			name:        "source dir does not exist",
+			yaml:        "backendDir: Backend\nunityProjectDir: Unity\ngameConfig:\n  sourceDir: Missing\n",
+			wantMessage: "does not exist",
+		},
+		{
+			name:        "source flag does not exist",
+			yaml:        "backendDir: Backend\nunityProjectDir: Unity\n",
+			flagSources: "Missing",
+			wantMessage: "does not exist",
+		},
+		{
+			name:        "no shared archive location",
+			yaml:        "backendDir: Backend\ngameConfig:\n  sourceDir: GameConfigSource\n",
+			wantMessage: "Shared game config archive location is not configured",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			project, _ := newGameConfigCmdTestProject(t, test.yaml)
+			_, err := resolveGameConfigArchiveOptions(project, test.flagSources, "", nil)
+			if err == nil || !strings.Contains(err.Error(), test.wantMessage) {
+				t.Errorf("got error %v, want it to contain %q", err, test.wantMessage)
+			}
+		})
+	}
+}
+
+func TestResolveGameConfigSharedArchives_UnityDefault(t *testing.T) {
+	project, workDir := newGameConfigCmdTestProject(t, "backendDir: Backend\nunityProjectDir: Unity\n")
+	got, err := resolveGameConfigSharedArchives(project, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := []string{filepath.Join(workDir, "proj", "Unity", "Assets", "StreamingAssets", "SharedGameConfig.mpa")}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
