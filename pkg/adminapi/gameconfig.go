@@ -134,5 +134,8 @@ func (c *Client) DownloadGameConfig(ctx context.Context, id string) ([]byte, str
 	if resp.IsError() {
 		return nil, "", responseError("Failed to download the game config", resp)
 	}
+	if len(resp.Body()) == 0 {
+		return nil, "", clierrors.New("Failed to download the game config: the server responded with an empty archive")
+	}
 	return resp.Body(), resp.Header().Get("GameConfig-Id"), nil
 }

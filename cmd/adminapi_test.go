@@ -64,6 +64,13 @@ func TestCheckToolingPolicy(t *testing.T) {
 		t.Errorf("got suggestion %q", cliErr.Suggestion)
 	}
 
+	// A config that is published by id is already in the environment, so the refusal does not
+	// suggest uploading it.
+	byIDErr := checkToolingPolicy(&adminapi.ResourcePolicy{AllowUpload: true}, toolingOpPublishByID, gameConfigToolingResource)
+	if cliErr, _ := clierrors.AsCLIError(byIDErr); strings.Contains(cliErr.Suggestion, "upload") || !strings.Contains(cliErr.Suggestion, "LiveOps Dashboard") {
+		t.Errorf("got suggestion %q", cliErr.Suggestion)
+	}
+
 	// The message names the resource.
 	_ = requireCLIError(t, err, "does not allow publishing game configs")
 }

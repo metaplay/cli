@@ -63,8 +63,12 @@ func checkToolingPolicy(policy *adminapi.ResourcePolicy, op toolingOperation, re
 			WithSuggestion(fmt.Sprintf("Upload the %s from the LiveOps Dashboard, or ask the project's admins to change the policy", resource.singular))
 	}
 	if op != toolingOpUpload && !policy.AllowPublish {
+		suggestion := fmt.Sprintf("Upload the %s with 'metaplay %s upload' and then publish it from the LiveOps Dashboard", resource.singular, resource.command)
+		if op == toolingOpPublishByID {
+			suggestion = fmt.Sprintf("Publish the %s from the LiveOps Dashboard, or ask the project's admins to change the policy", resource.singular)
+		}
 		return clierrors.Newf("The game server's policy does not allow publishing %s from tools", resource.plural).
-			WithSuggestion(fmt.Sprintf("Upload the %s with 'metaplay %s upload' and then publish it from the LiveOps Dashboard", resource.singular, resource.command))
+			WithSuggestion(suggestion)
 	}
 	return nil
 }

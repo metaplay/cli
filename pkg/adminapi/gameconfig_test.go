@@ -158,6 +158,14 @@ func TestDownloadGameConfig(t *testing.T) {
 		t.Errorf("unexpected path %q", path)
 	}
 
+	t.Run("empty body", func(t *testing.T) {
+		client, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		})
+		_, _, err := client.DownloadGameConfig(context.Background(), "empty")
+		_ = requireCLIError(t, err, "empty archive")
+	})
+
 	t.Run("not found", func(t *testing.T) {
 		client, _ := newTestServer(t, respondJSON(http.StatusNotFound, `{"error":{"message":"No such config"}}`))
 		_, _, err := client.DownloadGameConfig(context.Background(), "missing")

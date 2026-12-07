@@ -25,7 +25,10 @@ type Client struct {
 	// Client for reads, which retries transient failures.
 	reader *resty.Client
 	// Client for uploads and publishes, which does not retry: a request that failed with a
-	// server error may still have taken effect, and repeating a publish is not harmless.
+	// server error may still have taken effect, and repeating a publish is not harmless. It
+	// has its own connections, because a request that is not retried must not be sent on a
+	// connection that a read left idle and that may have closed since, for example while the
+	// user was answering a confirmation.
 	writer *resty.Client
 }
 
@@ -34,8 +37,6 @@ type Client struct {
 func NewClient(tokenSet *auth.TokenSet, baseURL string) *Client {
 	reader := metahttp.NewJSONClient(tokenSet, baseURL).Resty
 	writer := metahttp.NewJSONClient(tokenSet, baseURL).Resty.SetRetryCount(0)
-	// Share the connections, so that a write after a read needs no second handshake.
-	writer.SetTransport(reader.GetClient().Transport)
 	return &Client{reader: reader, writer: writer}
 }
 

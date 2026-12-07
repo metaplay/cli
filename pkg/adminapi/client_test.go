@@ -27,7 +27,7 @@ type recordedRequest struct {
 	body        []byte
 }
 
-// newGameConfigTestServer starts a server that records each request and responds with respond.
+// newTestServer starts a server that records each request and responds with respond.
 func newTestServer(t *testing.T, respond func(w http.ResponseWriter, r *http.Request)) (*Client, *[]recordedRequest) {
 	t.Helper()
 	var requests []recordedRequest
