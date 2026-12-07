@@ -33,6 +33,8 @@ func init() {
 
 			Print the contents of a game config archive. Without ARCHIVE, prints the project's
 			static archive ('gameConfig.staticArchive' in metaplay-project.yaml, or its default).
+			Only the shared config is printed. The server config and the experiment variant
+			patches in a static archive are not.
 
 			This command runs the project's game server:
 			Backend/Server$ dotnet run -- --MetaplayGameConfig print --archive ARCHIVE

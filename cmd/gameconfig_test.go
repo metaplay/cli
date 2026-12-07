@@ -37,13 +37,13 @@ func TestGameConfigServerArgs(t *testing.T) {
 				staticArchive:  "/p/Static.mpa",
 				sharedArchives: []string{"/p/a/Shared.mpa", "/p/b/Shared.mpa"},
 			},
-			want: []string{"run", "--", "--MetaplayGameConfig", "build", "--sources", "/p/Src", "--static", "/p/Static.mpa", "--shared", "/p/a/Shared.mpa", "--shared", "/p/b/Shared.mpa"},
+			want: []string{"run", "--no-build", "--", "--MetaplayGameConfig", "build", "--sources", "/p/Src", "--static", "/p/Static.mpa", "--shared", "/p/a/Shared.mpa", "--shared", "/p/b/Shared.mpa"},
 		},
 		{
 			name:       "validate",
 			subcommand: "validate",
 			opts:       gameConfigServerOptions{sources: "/p/Src"},
-			want:       []string{"run", "--", "--MetaplayGameConfig", "validate", "--sources", "/p/Src"},
+			want:       []string{"run", "--no-build", "--", "--MetaplayGameConfig", "validate", "--sources", "/p/Src"},
 		},
 		{
 			name:       "verify",
@@ -53,13 +53,13 @@ func TestGameConfigServerArgs(t *testing.T) {
 				staticArchive:  "/p/Static.mpa",
 				sharedArchives: []string{"/p/Shared.mpa"},
 			},
-			want: []string{"run", "--", "--MetaplayGameConfig", "verify", "--sources", "/p/Src", "--static", "/p/Static.mpa", "--shared", "/p/Shared.mpa"},
+			want: []string{"run", "--no-build", "--", "--MetaplayGameConfig", "verify", "--sources", "/p/Src", "--static", "/p/Static.mpa", "--shared", "/p/Shared.mpa"},
 		},
 		{
 			name:       "print",
 			subcommand: "print",
 			opts:       gameConfigServerOptions{archive: "/p/My Archive.mpa"},
-			want:       []string{"run", "--", "--MetaplayGameConfig", "print", "--archive", "/p/My Archive.mpa"},
+			want:       []string{"run", "--no-build", "--", "--MetaplayGameConfig", "print", "--archive", "/p/My Archive.mpa"},
 		},
 	}
 	for _, test := range tests {

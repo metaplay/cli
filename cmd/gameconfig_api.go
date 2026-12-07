@@ -24,8 +24,8 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// Value of the 'client' query parameter in game config uploads and publishes, which the
-// server records as the origin of the game config.
+// Value of the 'client' query parameter in game config uploads and publishes. A request that
+// names its client is subject to the server's tooling policy.
 const gameConfigClientName = "metaplay-cli"
 
 // gameConfigAdminClient makes the game config requests to an environment's admin API.
@@ -165,8 +165,13 @@ func fetchPolicyEndpoint(ctx context.Context, client *gameConfigAdminClient, pat
 type gameConfigOperation int
 
 const (
+	// Upload an archive without publishing it.
 	gameConfigOpUpload gameConfigOperation = iota
+	// Upload an archive and publish it.
 	gameConfigOpPublish
+	// Publish a game config that is already in the environment. Uploads nothing, so the server
+	// checks only the permission to publish.
+	gameConfigOpPublishByID
 )
 
 // checkGameConfigPolicy returns an error if the policy forbids the operation. A nil policy
@@ -179,11 +184,11 @@ func checkGameConfigPolicy(policy *gameConfigPolicy, op gameConfigOperation) err
 	if name == "" {
 		name = "tooling policy"
 	}
-	if !policy.AllowUpload {
+	if op != gameConfigOpPublishByID && !policy.AllowUpload {
 		return clierrors.Newf("The game server's %s does not allow uploading game configs from tools", name).
 			WithSuggestion("Upload the game config from the LiveOps Dashboard, or ask the project's admins to change the policy")
 	}
-	if op == gameConfigOpPublish && !policy.AllowPublish {
+	if op != gameConfigOpUpload && !policy.AllowPublish {
 		return clierrors.Newf("The game server's %s does not allow publishing game configs from tools", name).
 			WithSuggestion("Upload the game config with 'metaplay gameconfig upload' and then publish it from the LiveOps Dashboard")
 	}
@@ -269,8 +274,8 @@ type gameConfigUploadParams struct {
 }
 
 // uploadGameConfig uploads a game config archive and returns the new game config's id. When
-// params.publish is set, the upload is also published, provided the active game config has not
-// changed since the archive's parent was built.
+// params.publish is set, the upload is also published. 'parentMustMatchActive' only affects
+// partial builds, which carry a parent config id; an archive built from local sources has none.
 func uploadGameConfig(ctx context.Context, client *gameConfigAdminClient, archive []byte, params gameConfigUploadParams) (string, error) {
 	query := url.Values{}
 	query.Set("client", gameConfigClientName)

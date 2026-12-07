@@ -63,9 +63,10 @@ type gameConfigServerOptions struct {
 }
 
 // gameConfigServerArgs returns the 'dotnet' arguments to run the game server's game config
-// mode with the given subcommand: 'run -- --MetaplayGameConfig <subcommand> [options]'.
+// mode with the given subcommand: 'run --no-build -- --MetaplayGameConfig <subcommand> [options]'.
+// The server is built as its own step first; see runGameConfigServer.
 func gameConfigServerArgs(subcommand string, opts gameConfigServerOptions) []string {
-	args := []string{"run", "--", "--MetaplayGameConfig", subcommand}
+	args := []string{"run", "--no-build", "--", "--MetaplayGameConfig", subcommand}
 	if opts.sources != "" {
 		args = append(args, "--sources", opts.sources)
 	}
@@ -133,6 +134,17 @@ func runGameConfigServer(ctx context.Context, project *metaproj.MetaplayProject,
 	}
 
 	serverDir := project.GetServerDir()
+
+	// Build as its own step, so that a compile error is not reported as a game config failure:
+	// 'dotnet run' exits with the same code for both.
+	log.Debug().Msgf("%s$ dotnet build", serverDir)
+	if err := execChildInteractive(ctx, serverDir, "dotnet", []string{"build", "--nologo", "--verbosity", "quiet"}, commonDotnetEnvVars); err != nil {
+		if _, ok := errors.AsType[*SignaledError](err); ok {
+			return err
+		}
+		return clierrors.Wrap(err, "Failed to build the game server .NET project; see the output above")
+	}
+
 	args := gameConfigServerArgs(subcommand, opts)
 	log.Debug().Msgf("%s$ dotnet %s", serverDir, strings.Join(args, " "))
 	return gameConfigServerError(subcommand, execChildInteractive(ctx, serverDir, "dotnet", args, commonDotnetEnvVars))

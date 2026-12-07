@@ -41,10 +41,10 @@ func init() {
 
 			Publish a game config in the target environment, making it the active game config.
 
-			Without --id, uploads a static game config archive and publishes it. The publish is
-			refused if the environment's active game config has changed since the archive was
-			built. Without FILE, publishes the project's static archive ('gameConfig.staticArchive'
-			in metaplay-project.yaml, or its default).
+			Without --id, uploads a static game config archive and publishes it. Without FILE,
+			publishes the project's static archive ('gameConfig.staticArchive' in
+			metaplay-project.yaml, or its default). The publish replaces the active game config
+			without checking whether it changed since the archive was built.
 
 			With --id, publishes a game config that is already in the environment, for example one
 			uploaded with 'metaplay gameconfig upload'.
@@ -125,7 +125,11 @@ func (o *gameConfigPublishOpts) Run(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	if err := checkGameConfigPolicy(policy, gameConfigOpPublish); err != nil {
+	op := gameConfigOpPublish
+	if o.flagID != "" {
+		op = gameConfigOpPublishByID
+	}
+	if err := checkGameConfigPolicy(policy, op); err != nil {
 		return err
 	}
 

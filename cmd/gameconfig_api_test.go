@@ -164,6 +164,9 @@ func TestCheckGameConfigPolicy(t *testing.T) {
 		{"nothing allowed, upload", &gameConfigPolicy{}, gameConfigOpUpload, "does not allow uploading"},
 		{"nothing allowed, publish", &gameConfigPolicy{}, gameConfigOpPublish, "does not allow uploading"},
 		{"publish without upload, publish", &gameConfigPolicy{AllowPublish: true}, gameConfigOpPublish, "does not allow uploading"},
+		{"publish without upload, publish by id", &gameConfigPolicy{AllowPublish: true}, gameConfigOpPublishByID, ""},
+		{"upload only, publish by id", &gameConfigPolicy{AllowUpload: true}, gameConfigOpPublishByID, "does not allow publishing"},
+		{"no policy, publish by id", nil, gameConfigOpPublishByID, ""},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
