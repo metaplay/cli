@@ -65,6 +65,9 @@ func (o *gameConfigValidateOpts) Run(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
+	if err := requireGameConfigSdkVersion(project, "validate"); err != nil {
+		return err
+	}
 
 	sourceDir, err := resolveGameConfigSourceDir(project, o.flagSources)
 	if err != nil {

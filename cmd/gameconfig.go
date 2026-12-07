@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/hashicorp/go-version"
 	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/pkg/metaproj"
 	"github.com/metaplay/cli/pkg/styles"
@@ -29,7 +30,8 @@ var gameConfigCmd = &cobra.Command{
 		download game configs in an environment.
 
 		The local commands (build, validate, verify, print) run the project's game server
-		with 'dotnet run'. Configure the paths in the 'gameConfig' section of
+		with 'dotnet run', and need Metaplay SDK Release 40 or later. Configure the paths in
+		the 'gameConfig' section of
 		metaplay-project.yaml:
 
 		  gameConfig:
@@ -83,9 +85,42 @@ var execGameConfigServer = func(ctx context.Context, serverDir string, args []st
 	return execChildInteractive(ctx, serverDir, "dotnet", args, commonDotnetEnvVars)
 }
 
+// The first Metaplay SDK release whose game server has the game config mode.
+const gameConfigMinSdkMajorVersion = 40
+
+// requireGameConfigSdkVersion returns an error if the project's Metaplay SDK is too old for the
+// local game config commands, or if its version cannot be read.
+func requireGameConfigSdkVersion(project *metaproj.MetaplayProject, subcommand string) error {
+	sdkMetadata, err := project.SdkMetadata()
+	if err != nil {
+		return clierrors.Wrapf(err, "Could not read the project's Metaplay SDK version, which 'metaplay gameconfig %s' needs to check", subcommand).
+			WithSuggestion("Check that 'sdkRootDir' in metaplay-project.yaml points to the Metaplay SDK, and that its version.yaml is intact")
+	}
+	return checkGameConfigSdkVersion(sdkMetadata.SdkVersion, subcommand)
+}
+
+// checkGameConfigSdkVersion returns an error if sdkVersion is older than the first release with
+// the game server's game config mode. Compares only the major version, so that the pre-release
+// builds of that release are accepted too.
+func checkGameConfigSdkVersion(sdkVersion *version.Version, subcommand string) error {
+	if sdkVersion == nil {
+		return clierrors.Newf("Could not read the project's Metaplay SDK version, which 'metaplay gameconfig %s' needs to check", subcommand).
+			WithSuggestion("Check that the Metaplay SDK's version.yaml has 'sdkVersion'")
+	}
+	major := sdkVersion.Segments()[0]
+	if major >= gameConfigMinSdkMajorVersion {
+		return nil
+	}
+	return clierrors.Newf("'metaplay gameconfig %s' needs Metaplay SDK Release %d or later. This project uses Release %d.", subcommand, gameConfigMinSdkMajorVersion, major).
+		WithSuggestion("Build game configs in the Unity editor (Metaplay > Game Config Build), or with your project's own build tool, or upgrade the SDK.")
+}
+
 // runGameConfigServer runs the project's game server in game config mode, and maps its
 // exit code to an error.
 func runGameConfigServer(ctx context.Context, project *metaproj.MetaplayProject, subcommand string, opts gameConfigServerOptions) error {
+	if err := requireGameConfigSdkVersion(project, subcommand); err != nil {
+		return err
+	}
 	sdkMetadata, err := project.SdkMetadata()
 	if err != nil {
 		return err

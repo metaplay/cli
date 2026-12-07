@@ -75,6 +75,9 @@ func (o *gameConfigBuildOpts) Run(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
+	if err := requireGameConfigSdkVersion(project, "build"); err != nil {
+		return err
+	}
 
 	opts, err := resolveGameConfigArchiveOptions(project, o.flagSources, o.flagStatic, o.flagShared)
 	if err != nil {

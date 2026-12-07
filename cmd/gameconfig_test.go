@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/hashicorp/go-version"
 	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/pkg/metaproj"
 	"gopkg.in/yaml.v3"
@@ -271,5 +272,107 @@ func TestResolveGameConfigSharedArchives_UnityDefault(t *testing.T) {
 	want := []string{filepath.Join(workDir, "proj", "Unity", "Assets", "StreamingAssets", "SharedGameConfig.mpa")}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestCheckGameConfigSdkVersion(t *testing.T) {
+	tests := []struct {
+		version     string
+		wantRelease string // "" for accepted
+	}{
+		{"32.0.0", "32"},
+		{"39.0.0", "39"},
+		{"39.9.9", "39"},
+		{"39.0.0-pre", "39"},
+		{"40.0.0-pre", ""},
+		{"40.0.0-rc.1", ""},
+		{"40.0.0", ""},
+		{"40.2.1", ""},
+		{"41.0.0", ""},
+		{"41.0.0-pre", ""},
+	}
+	for _, test := range tests {
+		t.Run(test.version, func(t *testing.T) {
+			err := checkGameConfigSdkVersion(version.Must(version.NewVersion(test.version)), "build")
+			if test.wantRelease == "" {
+				if err != nil {
+					t.Errorf("unexpected error: %v", err)
+				}
+				return
+			}
+			cliErr, ok := clierrors.AsCLIError(err)
+			if !ok {
+				t.Fatalf("expected a CLIError, got %T: %v", err, err)
+			}
+			wantMessage := "'metaplay gameconfig build' needs Metaplay SDK Release 40 or later. This project uses Release " + test.wantRelease + "."
+			if cliErr.Message != wantMessage {
+				t.Errorf("got message %q, want %q", cliErr.Message, wantMessage)
+			}
+			if !strings.Contains(cliErr.Suggestion, "Unity editor") || clierrors.GetExitCode(err) != 1 {
+				t.Errorf("got suggestion %q, exit code %d", cliErr.Suggestion, clierrors.GetExitCode(err))
+			}
+		})
+	}
+
+	t.Run("missing version", func(t *testing.T) {
+		err := checkGameConfigSdkVersion(nil, "print")
+		if err == nil || !strings.Contains(err.Error(), "Could not read the project's Metaplay SDK version") {
+			t.Errorf("got %v", err)
+		}
+	})
+}
+
+// gameConfigTestVersionYAML is a valid MetaplaySDK/version.yaml with sdkVersion %s.
+const gameConfigTestVersionYAML = `sdkVersion: %s
+defaultDotnetRuntimeVersion: "10.0"
+defaultServerChartVersion: 0.8.0
+defaultBotClientChartVersion: 0.8.0
+minInfraVersion: 0.6.0
+minServerChartVersion: 0.8.0
+minBotClientChartVersion: 0.8.0
+minDotnetSdkVersion: 10.0.100
+nodeVersion: 22.0.0
+pnpmVersion: 10.0.0
+`
+
+func TestRequireGameConfigSdkVersion(t *testing.T) {
+	tests := []struct {
+		name        string
+		versionYAML string // "" for no SDK directory
+		wantErr     string // "" for accepted
+	}{
+		{"prerelease of 40", fmt.Sprintf(gameConfigTestVersionYAML, "40.0.0-pre"), ""},
+		{"release 40", fmt.Sprintf(gameConfigTestVersionYAML, "40.0.0"), ""},
+		{"release 39", fmt.Sprintf(gameConfigTestVersionYAML, "39.1.0"), "This project uses Release 39."},
+		{"no SDK", "", "Could not read the project's Metaplay SDK version"},
+		{"broken version.yaml", "sdkVersion: [not a version", "Could not read the project's Metaplay SDK version"},
+		{"version.yaml without sdkVersion", "defaultDotnetRuntimeVersion: \"10.0\"\n", "Could not read the project's Metaplay SDK version"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			project, workDir := newGameConfigCmdTestProject(t, "sdkRootDir: MetaplaySDK\nbackendDir: Backend\n")
+			if test.versionYAML != "" {
+				sdkDir := filepath.Join(workDir, "proj", "MetaplaySDK")
+				if err := os.MkdirAll(sdkDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(sdkDir, "version.yaml"), []byte(test.versionYAML), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := requireGameConfigSdkVersion(project, "verify")
+			if test.wantErr == "" {
+				if err != nil {
+					t.Errorf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), test.wantErr) {
+				t.Errorf("got error %v, want it to contain %q", err, test.wantErr)
+			}
+			if clierrors.GetExitCode(err) != 1 {
+				t.Errorf("got exit code %d, want 1", clierrors.GetExitCode(err))
+			}
+		})
 	}
 }

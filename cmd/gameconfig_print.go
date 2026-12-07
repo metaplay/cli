@@ -63,6 +63,9 @@ func (o *gameConfigPrintOpts) Run(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
+	if err := requireGameConfigSdkVersion(project, "print"); err != nil {
+		return err
+	}
 
 	archivePath, err := resolveGameConfigStaticArchive(project, o.argArchive)
 	if err != nil {
