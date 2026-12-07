@@ -5,18 +5,13 @@
 package cmd
 
 import (
-	"github.com/metaplay/cli/pkg/styles"
-	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 )
 
 // Build the game config archives from the source files.
 type gameConfigBuildOpts struct {
 	UsePositionalArgs
-
-	flagSources string
-	flagStatic  string
-	flagShared  []string
+	gameConfigArchiveFlags
 }
 
 func init() {
@@ -60,10 +55,7 @@ func init() {
 
 	gameConfigCmd.AddCommand(cmd)
 
-	flags := cmd.Flags()
-	flags.StringVar(&o.flagSources, "sources", "", "Directory of the game config source files (default: 'gameConfig.sourceDir' in metaplay-project.yaml)")
-	flags.StringVar(&o.flagStatic, "static", "", "Path of the static (server) archive to write (default: 'gameConfig.staticArchive' in metaplay-project.yaml)")
-	flags.StringArrayVar(&o.flagShared, "shared", nil, "Path of a shared (client) archive to write; repeat for several (default: 'gameConfig.sharedArchives' in metaplay-project.yaml)")
+	o.register(cmd.Flags(), "write")
 }
 
 func (o *gameConfigBuildOpts) Prepare(cmd *cobra.Command, args []string) error {
@@ -71,29 +63,5 @@ func (o *gameConfigBuildOpts) Prepare(cmd *cobra.Command, args []string) error {
 }
 
 func (o *gameConfigBuildOpts) Run(cmd *cobra.Command) error {
-	project, err := resolveProject()
-	if err != nil {
-		return err
-	}
-	if err := requireGameConfigSdkVersion(project, "build"); err != nil {
-		return err
-	}
-
-	opts, err := resolveGameConfigArchiveOptions(project, o.flagSources, o.flagStatic, o.flagShared)
-	if err != nil {
-		return err
-	}
-
-	log.Info().Msg("")
-	log.Info().Msg(styles.RenderTitle("Build Game Config"))
-	log.Info().Msg("")
-	logGameConfigArchives(opts)
-
-	if err := runGameConfigServer(cmd.Context(), project, "build", opts); err != nil {
-		return err
-	}
-
-	log.Info().Msg("")
-	log.Info().Msg(styles.RenderSuccess("✅ Game config archives built"))
-	return nil
+	return o.run(cmd.Context(), "build", "Build Game Config", "✅ Game config archives built")
 }

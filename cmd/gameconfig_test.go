@@ -313,13 +313,6 @@ func TestCheckGameConfigSdkVersion(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("missing version", func(t *testing.T) {
-		err := checkGameConfigSdkVersion(nil, "print")
-		if err == nil || !strings.Contains(err.Error(), "Could not read the project's Metaplay SDK version") {
-			t.Errorf("got %v", err)
-		}
-	})
 }
 
 // gameConfigTestVersionYAML is a valid MetaplaySDK/version.yaml with sdkVersion %s.

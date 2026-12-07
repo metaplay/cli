@@ -7,6 +7,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"github.com/metaplay/cli/pkg/styles"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 var gameConfigCmd = &cobra.Command{
@@ -79,14 +81,22 @@ func gameConfigServerArgs(subcommand string, opts gameConfigServerOptions) []str
 	return args
 }
 
-// execGameConfigServer runs 'dotnet' with args in serverDir, forwarding the output.
-// A variable so that tests can replace it.
-var execGameConfigServer = func(ctx context.Context, serverDir string, args []string) error {
-	return execChildInteractive(ctx, serverDir, "dotnet", args, commonDotnetEnvVars)
-}
-
 // The first Metaplay SDK release whose game server has the game config mode.
 const gameConfigMinSdkMajorVersion = 40
+
+// resolveGameConfigProject resolves the project for a local game config command, and checks that
+// its Metaplay SDK has the game server's game config mode. The check comes first, so that an
+// older project gets that error and not one about paths it has no use for.
+func resolveGameConfigProject(subcommand string) (*metaproj.MetaplayProject, error) {
+	project, err := resolveProject()
+	if err != nil {
+		return nil, err
+	}
+	if err := requireGameConfigSdkVersion(project, subcommand); err != nil {
+		return nil, err
+	}
+	return project, nil
+}
 
 // requireGameConfigSdkVersion returns an error if the project's Metaplay SDK is too old for the
 // local game config commands, or if its version cannot be read.
@@ -103,10 +113,6 @@ func requireGameConfigSdkVersion(project *metaproj.MetaplayProject, subcommand s
 // the game server's game config mode. Compares only the major version, so that the pre-release
 // builds of that release are accepted too.
 func checkGameConfigSdkVersion(sdkVersion *version.Version, subcommand string) error {
-	if sdkVersion == nil {
-		return clierrors.Newf("Could not read the project's Metaplay SDK version, which 'metaplay gameconfig %s' needs to check", subcommand).
-			WithSuggestion("Check that the Metaplay SDK's version.yaml has 'sdkVersion'")
-	}
 	major := sdkVersion.Segments()[0]
 	if major >= gameConfigMinSdkMajorVersion {
 		return nil
@@ -116,11 +122,8 @@ func checkGameConfigSdkVersion(sdkVersion *version.Version, subcommand string) e
 }
 
 // runGameConfigServer runs the project's game server in game config mode, and maps its
-// exit code to an error.
+// exit code to an error. The project must come from resolveGameConfigProject.
 func runGameConfigServer(ctx context.Context, project *metaproj.MetaplayProject, subcommand string, opts gameConfigServerOptions) error {
-	if err := requireGameConfigSdkVersion(project, subcommand); err != nil {
-		return err
-	}
 	sdkMetadata, err := project.SdkMetadata()
 	if err != nil {
 		return err
@@ -132,7 +135,7 @@ func runGameConfigServer(ctx context.Context, project *metaproj.MetaplayProject,
 	serverDir := project.GetServerDir()
 	args := gameConfigServerArgs(subcommand, opts)
 	log.Debug().Msgf("%s$ dotnet %s", serverDir, strings.Join(args, " "))
-	return gameConfigServerError(subcommand, execGameConfigServer(ctx, serverDir, args))
+	return gameConfigServerError(subcommand, execChildInteractive(ctx, serverDir, "dotnet", args, commonDotnetEnvVars))
 }
 
 // gameConfigServerError maps an error from running the game server's game config mode to a
@@ -250,6 +253,47 @@ func resolveGameConfigArchiveOptions(project *metaproj.MetaplayProject, flagSour
 		staticArchive:  staticArchive,
 		sharedArchives: sharedArchives,
 	}, nil
+}
+
+// gameConfigArchiveFlags are the flags of the commands that build the archives or compare them
+// with the sources.
+type gameConfigArchiveFlags struct {
+	flagSources string
+	flagStatic  string
+	flagShared  []string
+}
+
+// register adds the flags to a command. verb says what the command does to the archives.
+func (f *gameConfigArchiveFlags) register(flags *pflag.FlagSet, verb string) {
+	flags.StringVar(&f.flagSources, "sources", "", "Directory of the game config source files (default: 'gameConfig.sourceDir' in metaplay-project.yaml)")
+	flags.StringVar(&f.flagStatic, "static", "", fmt.Sprintf("Path of the static (server) archive to %s (default: 'gameConfig.staticArchive' in metaplay-project.yaml)", verb))
+	flags.StringArrayVar(&f.flagShared, "shared", nil, fmt.Sprintf("Path of a shared (client) archive to %s; repeat for several (default: 'gameConfig.sharedArchives' in metaplay-project.yaml)", verb))
+}
+
+// run resolves the paths, logs them under title and runs the game server's subcommand on them.
+func (f *gameConfigArchiveFlags) run(ctx context.Context, subcommand, title, successMessage string) error {
+	project, err := resolveGameConfigProject(subcommand)
+	if err != nil {
+		return err
+	}
+
+	opts, err := resolveGameConfigArchiveOptions(project, f.flagSources, f.flagStatic, f.flagShared)
+	if err != nil {
+		return err
+	}
+
+	log.Info().Msg("")
+	log.Info().Msg(styles.RenderTitle(title))
+	log.Info().Msg("")
+	logGameConfigArchives(opts)
+
+	if err := runGameConfigServer(ctx, project, subcommand, opts); err != nil {
+		return err
+	}
+
+	log.Info().Msg("")
+	log.Info().Msg(styles.RenderSuccess(successMessage))
+	return nil
 }
 
 // logGameConfigArchives logs the source directory and archive paths of a build or verify.

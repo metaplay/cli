@@ -17,7 +17,6 @@ import (
 	"github.com/go-resty/resty/v2"
 	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/internal/tui"
-	"github.com/metaplay/cli/internal/version"
 	"github.com/metaplay/cli/pkg/auth"
 	"github.com/metaplay/cli/pkg/metahttp"
 	"github.com/metaplay/cli/pkg/metaproj"
@@ -39,14 +38,9 @@ type gameConfigAdminClient struct {
 }
 
 func newGameConfigAdminClient(tokenSet *auth.TokenSet, baseURL string) *gameConfigAdminClient {
-	writer := resty.New().
-		SetAuthToken(tokenSet.AccessToken).
-		SetBaseURL(baseURL).
-		SetHeader("accept", "application/json").
-		SetHeader("X-Application-Name", fmt.Sprintf("MetaplayCLI/%s", version.AppVersion))
 	return &gameConfigAdminClient{
 		reader: metahttp.NewJSONClient(tokenSet, baseURL).Resty,
-		writer: writer,
+		writer: metahttp.NewJSONClient(tokenSet, baseURL).Resty.SetRetryCount(0),
 	}
 }
 
@@ -100,8 +94,8 @@ type gameConfigPolicy struct {
 	AllowPublish      bool    `json:"allowPublish"`
 	PublishPromptText *string `json:"publishPromptText"`
 
-	// Name of the policy in messages: "tooling policy", or "game config policy" for the Unity editor
-	// policy that older servers report.
+	// Name of the policy in messages. Empty means "tooling policy". Set to "game config policy"
+	// for the Unity editor policy that older servers report.
 	name string
 }
 
@@ -125,9 +119,6 @@ func fetchGameConfigPolicy(ctx context.Context, client *gameConfigAdminClient) (
 		return nil, err
 	}
 	if found {
-		if tooling.GameConfigPolicy != nil {
-			tooling.GameConfigPolicy.name = "tooling policy"
-		}
 		return tooling.GameConfigPolicy, nil
 	}
 
@@ -242,7 +233,6 @@ func askConfirmGameConfigPublish(ctx context.Context) func(question string) (boo
 type gameConfigEntry struct {
 	ID               string          `json:"id"`
 	Name             string          `json:"name"`
-	Description      string          `json:"description"`
 	IsActive         bool            `json:"isActive"`
 	IsArchived       bool            `json:"isArchived"`
 	BestEffortStatus json.RawMessage `json:"bestEffortStatus"`

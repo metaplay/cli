@@ -61,11 +61,8 @@ func (o *gameConfigValidateOpts) Prepare(cmd *cobra.Command, args []string) erro
 }
 
 func (o *gameConfigValidateOpts) Run(cmd *cobra.Command) error {
-	project, err := resolveProject()
+	project, err := resolveGameConfigProject("validate")
 	if err != nil {
-		return err
-	}
-	if err := requireGameConfigSdkVersion(project, "validate"); err != nil {
 		return err
 	}
 

@@ -5,18 +5,13 @@
 package cmd
 
 import (
-	"github.com/metaplay/cli/pkg/styles"
-	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 )
 
 // Check that the game config archives match a fresh build of the sources.
 type gameConfigVerifyOpts struct {
 	UsePositionalArgs
-
-	flagSources string
-	flagStatic  string
-	flagShared  []string
+	gameConfigArchiveFlags
 }
 
 func init() {
@@ -58,10 +53,7 @@ func init() {
 
 	gameConfigCmd.AddCommand(cmd)
 
-	flags := cmd.Flags()
-	flags.StringVar(&o.flagSources, "sources", "", "Directory of the game config source files (default: 'gameConfig.sourceDir' in metaplay-project.yaml)")
-	flags.StringVar(&o.flagStatic, "static", "", "Path of the static (server) archive to check (default: 'gameConfig.staticArchive' in metaplay-project.yaml)")
-	flags.StringArrayVar(&o.flagShared, "shared", nil, "Path of a shared (client) archive to check; repeat for several (default: 'gameConfig.sharedArchives' in metaplay-project.yaml)")
+	o.register(cmd.Flags(), "check")
 }
 
 func (o *gameConfigVerifyOpts) Prepare(cmd *cobra.Command, args []string) error {
@@ -69,29 +61,5 @@ func (o *gameConfigVerifyOpts) Prepare(cmd *cobra.Command, args []string) error 
 }
 
 func (o *gameConfigVerifyOpts) Run(cmd *cobra.Command) error {
-	project, err := resolveProject()
-	if err != nil {
-		return err
-	}
-	if err := requireGameConfigSdkVersion(project, "verify"); err != nil {
-		return err
-	}
-
-	opts, err := resolveGameConfigArchiveOptions(project, o.flagSources, o.flagStatic, o.flagShared)
-	if err != nil {
-		return err
-	}
-
-	log.Info().Msg("")
-	log.Info().Msg(styles.RenderTitle("Verify Game Config Archives"))
-	log.Info().Msg("")
-	logGameConfigArchives(opts)
-
-	if err := runGameConfigServer(cmd.Context(), project, "verify", opts); err != nil {
-		return err
-	}
-
-	log.Info().Msg("")
-	log.Info().Msg(styles.RenderSuccess("✅ Game config archives match the sources"))
-	return nil
+	return o.run(cmd.Context(), "verify", "Verify Game Config Archives", "✅ Game config archives match the sources")
 }

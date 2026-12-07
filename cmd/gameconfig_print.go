@@ -59,11 +59,8 @@ func (o *gameConfigPrintOpts) Prepare(cmd *cobra.Command, args []string) error {
 }
 
 func (o *gameConfigPrintOpts) Run(cmd *cobra.Command) error {
-	project, err := resolveProject()
+	project, err := resolveGameConfigProject("print")
 	if err != nil {
-		return err
-	}
-	if err := requireGameConfigSdkVersion(project, "print"); err != nil {
 		return err
 	}
 
