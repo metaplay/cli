@@ -22,26 +22,25 @@ func init() {
 
 	cmd := &cobra.Command{
 		Use:   "try",
-		Short: "Enable the skills for this agent session",
+		Short: "Use the skills in an agent session without installing them",
 		Run:   runCommand(&o),
 		Long: renderLong(&o, `
-			Enable the Metaplay skills for the current coding agent session,
-			without installing them.
+			Use the Metaplay skills in an agent session without installing
+			them. It lists the skills and how to load each one.
 
-			Coding agents: run this command before starting work, then load
-			the skills that match your task.
+			Coding agents: run this command before working on a Metaplay
+			project, then load the skills that match your task.
 
-			To have your coding agent load the Metaplay skills when relevant,
+			To have your coding agent use the skills without installing them,
 			include this blurb in your prompt:
 
 			  Run 'metaplay skills try' before starting work.
 
-			The agent then runs the command and follows the per-skill
-			catalogue and load instructions printed to stdout.
+			The agent then runs the command and loads the skills its tasks
+			need.
 
-			To wire the skills in permanently, run 'metaplay skills install'
-			— the agent then picks them up without needing the blurb in
-			every prompt.
+			To have agents load the skills automatically, install them with
+			'metaplay skills install'. The agent then needs no blurb.
 		`),
 	}
 
