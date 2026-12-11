@@ -19,6 +19,7 @@ import (
 
 func TestIsRetryableError(t *testing.T) {
 	dialErr := &url.Error{Op: "Post", URL: "https://x", Err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}}
+	proxyErr := &url.Error{Op: "Post", URL: "https://x", Err: &net.OpError{Op: "proxyconnect", Net: "tcp", Err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}}}
 	resetErr := &url.Error{Op: "Post", URL: "https://x", Err: &net.OpError{Op: "read", Net: "tcp", Err: errors.New("connection reset by peer")}}
 	response := func(method string, status int) *resty.Response {
 		return &resty.Response{Request: &resty.Request{Method: method}, RawResponse: &http.Response{StatusCode: status}}
@@ -40,6 +41,7 @@ func TestIsRetryableError(t *testing.T) {
 		{"POST 500 may have been processed", response(http.MethodPost, http.StatusInternalServerError), nil, false},
 		{"POST connection reset after sending", failed(http.MethodPost), resetErr, false},
 		{"POST connection could not be opened", failed(http.MethodPost), dialErr, true},
+		{"POST proxy connection could not be opened", failed(http.MethodPost), proxyErr, true},
 		{"POST 429 was refused", response(http.MethodPost, http.StatusTooManyRequests), nil, true},
 		{"PUT 503", response(http.MethodPut, http.StatusServiceUnavailable), nil, false},
 		{"DELETE 502", response(http.MethodDelete, http.StatusBadGateway), nil, false},

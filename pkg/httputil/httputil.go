@@ -33,10 +33,12 @@ func isTransientError(resp *resty.Response, err error) bool {
 
 // isRequestNotSent reports whether err shows that a request never reached the
 // server: the connection could not be opened (refused, unreachable, DNS failure,
-// dial timeout).
+// dial timeout), either to the server or to an HTTPS proxy. Go reports a failed
+// proxy connection as "proxyconnect" wrapping the "dial" error, and it always
+// happens before the request is written.
 func isRequestNotSent(err error) bool {
 	opErr, ok := errors.AsType[*net.OpError](err)
-	return ok && opErr.Op == "dial"
+	return ok && (opErr.Op == "dial" || opErr.Op == "proxyconnect")
 }
 
 // isRetryableError is the default retry condition. A request with a safe method
