@@ -162,11 +162,13 @@ func refreshTokenSet(tokenSet *TokenSet, authProvider *AuthProviderConfig, timeo
 	data.Set("scope", authProvider.Scopes) //"openid offline_access")
 	data.Set("client_id", authProvider.ClientID)
 
-	// Make the HTTP request with retry logic for transient errors, within a
-	// deadline: the session lock is held throughout.
+	// Make the HTTP request with retry logic, within a deadline: the session lock
+	// is held throughout. The request is retried only when it cannot have reached
+	// the token endpoint, since presenting a refresh token twice can revoke the
+	// session.
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	body, statusCode, err := httputil.PostFormWithRetryContext(ctx, authProvider.TokenEndpoint, data.Encode())
+	body, statusCode, err := httputil.PostForm(ctx, httputil.NewRetryClient(), authProvider.TokenEndpoint, data)
 	if err != nil {
 		log.Error().Msgf("Failed to refresh tokens via endpoint %s: %v", authProvider.TokenEndpoint, err)
 		if err.Error() == "x509: certificate signed by unknown authority" {

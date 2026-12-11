@@ -77,7 +77,7 @@ func parseHTTPErrorMessage(body []byte) (string, bool) {
 }
 
 // NewJSONClient creates a new HTTP client with the given auth token set and base URL.
-// All failed requests are automatically retried a few times to mitigate network errors.
+// Failed requests are retried as httputil.NewRetryClient decides.
 func NewJSONClient(tokenSet *auth.TokenSet, baseURL string) *Client {
 	restyClient := httputil.NewRetryClient().
 		SetAuthToken(tokenSet.AccessToken).
@@ -89,6 +89,14 @@ func NewJSONClient(tokenSet *auth.TokenSet, baseURL string) *Client {
 		BaseURL:  baseURL,
 		Resty:    restyClient,
 	}
+}
+
+// WithRepeatableRetries returns a copy of the client that uses
+// httputil.WithRepeatableRetries: only for requests that are safe to repeat.
+func (c *Client) WithRepeatableRetries() *Client {
+	clone := *c
+	clone.Resty = httputil.WithRepeatableRetries(c.Resty)
+	return &clone
 }
 
 // Download a file from the specified URL to the specified file path. If

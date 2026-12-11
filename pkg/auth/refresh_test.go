@@ -227,8 +227,7 @@ func TestLoadAndRefreshTokenSet_RefreshesOnceForConcurrentCallers(t *testing.T) 
 
 // Only a refused grant signs the user out: an invalid_grant, with whatever
 // status, or failing a named error, a 400 or 401. Any other failure keeps the
-// session for the next attempt, and says to try again. The server errors the
-// CLI retries (500, 502-504) take seconds to exhaust, so 501 stands in for them.
+// session for the next attempt, and says to try again.
 func TestLoadAndRefreshTokenSet_KeepsTheSessionUnlessTheGrantIsRefused(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -242,11 +241,13 @@ func TestLoadAndRefreshTokenSet_KeepsTheSessionUnlessTheGrantIsRefused(t *testin
 		{"unnamed 400", http.StatusBadRequest, "no", false},
 		{"unnamed 401", http.StatusUnauthorized, "no", false},
 		{"forbidden in between", http.StatusForbidden, "no", true},
-		{"server error", http.StatusNotImplemented, "no", true},
+		{"server error", http.StatusServiceUnavailable, "no", true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			var requests atomic.Int32
 			provider := providerAt(t, func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
 				http.Error(w, test.body, test.status)
 			})
 			storeSession(t, provider, UserTypeHuman, time.Now().Add(-time.Minute))
@@ -270,6 +271,10 @@ func TestLoadAndRefreshTokenSet_KeepsTheSessionUnlessTheGrantIsRefused(t *testin
 			}
 			if wantLogin := !test.wantKept; strings.Contains(cliErr.Suggestion, "auth login") != wantLogin {
 				t.Errorf("suggestion = %q, want it to say to log in: %v", cliErr.Suggestion, wantLogin)
+			}
+			// The refresh token is sent once.
+			if got := requests.Load(); got != 1 {
+				t.Errorf("refresh sent %d times, want 1", got)
 			}
 		})
 	}
