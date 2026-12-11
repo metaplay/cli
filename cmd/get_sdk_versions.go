@@ -140,7 +140,20 @@ func (o *getSdkVersionsOpts) Run(cmd *cobra.Command) error {
 	return nil
 }
 
-func sdkVersionList(allVersions []portalapi.SdkVersionInfo) []portalapi.SdkVersionInfo {
+type sdkVersionListItem struct {
+	ID              string  `json:"id"`
+	Version         string  `json:"version"`
+	Name            string  `json:"name"`
+	Description     *string `json:"description"`
+	IsPublic        bool    `json:"is_public"`
+	IsTestAsset     bool    `json:"is_test_asset"`
+	ReleaseDate     *string `json:"release_date"`
+	ReleaseNotesURL *string `json:"release_notes_url"`
+	StoragePath     *string `json:"storage_path"`
+	CreatedAt       string  `json:"created_at"`
+}
+
+func sdkVersionList(allVersions []portalapi.SdkVersionInfo) []sdkVersionListItem {
 	// Filter to only include downloadable versions (those with StoragePath).
 	var versions []portalapi.SdkVersionInfo
 	for _, v := range allVersions {
@@ -152,5 +165,21 @@ func sdkVersionList(allVersions []portalapi.SdkVersionInfo) []portalapi.SdkVersi
 	// Sort versions by semantic version (descending - newest first).
 	slices.SortFunc(versions, compareSdkVersionsDesc)
 
-	return versions
+	// Keep the nil slice when no versions are downloadable. Scripts see null.
+	var items []sdkVersionListItem
+	for _, v := range versions {
+		items = append(items, sdkVersionListItem{
+			ID:              v.ID,
+			Version:         v.Version,
+			Name:            v.Name,
+			Description:     v.Description,
+			IsPublic:        v.IsPublic,
+			IsTestAsset:     v.IsTestAsset,
+			ReleaseDate:     v.ReleaseDate,
+			ReleaseNotesURL: v.ReleaseNotesURL,
+			StoragePath:     v.StoragePath,
+			CreatedAt:       v.CreatedAt,
+		})
+	}
+	return items
 }
