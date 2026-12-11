@@ -5,25 +5,50 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"reflect"
 	"testing"
 
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
+
+	"github.com/metaplay/cli/pkg/auth"
+	"github.com/metaplay/cli/pkg/common"
 	"github.com/metaplay/cli/pkg/portalapi"
 )
 
-func checkCommandJSON(t *testing.T, value any, want string) {
+func checkCommandJSON(t *testing.T, want string, run func() error) {
 	t.Helper()
-	got, err := json.Marshal(value)
+	stdout, err := os.CreateTemp(t.TempDir(), "stdout")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(got) != want {
-		t.Errorf("json = %s\nwant   %s", got, want)
+	defer func() { _ = stdout.Close() }()
+	previous := log.Logger
+	log.Logger = zerolog.New(&coloredLineConsoleWriter{Out: stdout}).Level(zerolog.InfoLevel)
+	defer func() { log.Logger = previous }()
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(stdout.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var expected bytes.Buffer
+	if err := json.Indent(&expected, []byte(want), "", "  "); err != nil {
+		t.Fatal(err)
+	}
+	expected.WriteByte('\n')
+	if !bytes.Equal(got, expected.Bytes()) {
+		t.Errorf("json = %s\nwant   %s", got, expected.String())
 	}
 }
 
-func TestSdkVersionList_JSON(t *testing.T) {
+func TestGetSdkVersionsOpts_RunWithClient_JSON(t *testing.T) {
 	const response = `[
 		{"id":"a","version":"v34.2","name":"Earlier","storage_path":"","extra":"ignore"},
 		{"version":"36","storage_path":null},
@@ -31,28 +56,33 @@ func TestSdkVersionList_JSON(t *testing.T) {
 		"is_test_asset":true,"release_date":"2025-03-01","release_notes_url":"https://example.com/notes",
 		"storage_path":"sdk/latest.zip","created_at":"2025-02-28T12:00:00Z"}
 		]`
-	var versions []portalapi.SdkVersionInfo
-	if err := json.Unmarshal([]byte(response), &versions); err != nil {
-		t.Fatal(err)
+	const want = `[{"id":"b","version":"34.10.0","name":"Latest","description":"First\nSecond",` +
+		`"is_public":true,"is_test_asset":true,"release_date":"2025-03-01","release_notes_url":"https://example.com/notes",` +
+		`"storage_path":"sdk/latest.zip","created_at":"2025-02-28T12:00:00Z"},` +
+		`{"id":"a","version":"34.2.0","name":"Earlier","description":null,"is_public":false,"is_test_asset":false,` +
+		`"release_date":null,"release_notes_url":null,"storage_path":"","created_at":""}]`
+	for _, tc := range []struct{ name, response, want string }{
+		{"downloadable versions", response, want},
+		{"no downloads", `[{"version":"36","storage_path":null}]`, "null"},
+		{"empty", "[]", "null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tc.response))
+			}))
+			defer server.Close()
+			previous := common.PortalBaseURL
+			common.PortalBaseURL = server.URL
+			defer func() { common.PortalBaseURL = previous }()
+			client := portalapi.NewClient(&auth.TokenSet{AccessToken: "test-token"})
+			opts := getSdkVersionsOpts{flagFormat: "json"}
+			checkCommandJSON(t, tc.want, func() error { return opts.runWithClient(client) })
+		})
 	}
-	// GetSdkVersions canonicalizes before returning the list to the command.
-	portalapi.CanonicalizeSdkVersions(versions)
-	items := sdkVersionList(versions)
-	// Unknown fields are discarded during decoding, so JSON alone cannot
-	// detect a return to serializing the Portal response directly.
-	if reflect.TypeOf(items) == reflect.TypeOf(versions) {
-		t.Fatal("SDK version output uses the Portal response type")
-	}
-	checkCommandJSON(t, items, `[{"id":"b","version":"34.10.0","name":"Latest","description":"First\nSecond",`+
-		`"is_public":true,"is_test_asset":true,"release_date":"2025-03-01","release_notes_url":"https://example.com/notes",`+
-		`"storage_path":"sdk/latest.zip","created_at":"2025-02-28T12:00:00Z"},`+
-		`{"id":"a","version":"34.2.0","name":"Earlier","description":null,"is_public":false,"is_test_asset":false,`+
-		`"release_date":null,"release_notes_url":null,"storage_path":"","created_at":""}]`)
-	checkCommandJSON(t, sdkVersionList(versions[1:2]), "null")
-	checkCommandJSON(t, sdkVersionList(nil), "null")
 }
 
-func TestServerInfo_JSON(t *testing.T) {
+func TestGetServerInfoOpts_PrintServerInfo_JSON(t *testing.T) {
 	const response = `{"id":"env","project_id":"project","name":"Demo","url":"https://example.com",
 		"created_at":"2025-03-01T00:00:00Z","type":"staging","human_id":"demo-stage",
 		"env_domain":"demo.example.com","stack_domain":"stack.example.com","hosting_type":"self-hosted","extra":"ignore"}`
@@ -61,17 +91,43 @@ func TestServerInfo_JSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	info := newServerInfo(&env, &helmReleaseInfo{Name: "game", Revision: 2}, &deploymentImageInfo{ImageTag: "latest"})
-	if reflect.TypeOf(info.PortalInfo) == reflect.TypeOf(&env) {
+	const want = `{"portal_info":{"id":"env","project_id":"project","name":"Demo","url":"https://example.com",` +
+		`"created_at":"2025-03-01T00:00:00Z","type":"staging","human_id":"demo-stage",` +
+		`"env_domain":"demo.example.com","stack_domain":"stack.example.com","hosting_type":"self-hosted"},` +
+		`"helm_release":{"name":"game","status":"","chart_name":"","chart_version":"","namespace":"","last_deployed":"0001-01-01T00:00:00Z","revision":2},` +
+		`"image_info":{"tag":"latest","build_number":"","commit_id":"","sdk_version":"","creation_time":"0001-01-01T00:00:00Z"}}`
+	for _, tc := range []struct {
+		name string
+		info *serverInfo
+		want string
+	}{
+		{"deployed", info, want},
+		{"empty", newServerInfo(nil, nil, nil), `{"portal_info":null,"helm_release":null,"image_info":null}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := getServerInfoOpts{flagFormat: "json"}
+			checkCommandJSON(t, tc.want, func() error { return opts.printServerInfo(tc.info) })
+		})
+	}
+}
+
+// The decoder already ignores unknown fields. Guard against serializing
+// Portal types directly even while their JSON matches the command output.
+func TestPortalOutputTypes(t *testing.T) {
+	if reflect.TypeOf(sdkVersionList(nil)) == reflect.TypeOf([]portalapi.SdkVersionInfo(nil)) {
+		t.Fatal("SDK version output uses the Portal response type")
+	}
+	if reflect.TypeOf(serverInfo{}.PortalInfo) == reflect.TypeOf((*portalapi.EnvironmentInfo)(nil)) {
 		t.Fatal("portal_info uses the Portal response type")
 	}
-	checkCommandJSON(t, info, `{"portal_info":{"id":"env","project_id":"project","name":"Demo","url":"https://example.com",`+
-		`"created_at":"2025-03-01T00:00:00Z","type":"staging","human_id":"demo-stage",`+
-		`"env_domain":"demo.example.com","stack_domain":"stack.example.com","hosting_type":"self-hosted"},`+
-		`"helm_release":{"name":"game","status":"","chart_name":"","chart_version":"","namespace":"","last_deployed":"0001-01-01T00:00:00Z","revision":2},`+
-		`"image_info":{"tag":"latest","build_number":"","commit_id":"","sdk_version":"","creation_time":"0001-01-01T00:00:00Z"}}`)
-	checkCommandJSON(t, newServerInfo(nil, nil, nil), `{"portal_info":null,"helm_release":null,"image_info":null}`)
 }
 
 func TestOrgListItems_Empty(t *testing.T) {
-	checkCommandJSON(t, orgListItems(nil), "[]")
+	out, err := json.Marshal(orgListItems(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != "[]" {
+		t.Errorf("json = %s, want []", out)
+	}
 }

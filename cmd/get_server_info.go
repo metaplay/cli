@@ -155,7 +155,10 @@ func (o *getServerInfoOpts) Run(cmd *cobra.Command) error {
 		return err
 	}
 
-	// Output based on format.
+	return o.printServerInfo(info)
+}
+
+func (o *getServerInfoOpts) printServerInfo(info *serverInfo) error {
 	if o.flagFormat == "json" {
 		// Pretty-print as JSON for full details
 		serverInfoJSON, err := json.MarshalIndent(info, "", "  ")

@@ -69,8 +69,10 @@ func (o *getSdkVersionsOpts) Run(cmd *cobra.Command) error {
 		return err
 	}
 
-	// Fetch SDK versions from the portal.
-	portalClient := portalapi.NewClient(tokenSet)
+	return o.runWithClient(portalapi.NewClient(tokenSet))
+}
+
+func (o *getSdkVersionsOpts) runWithClient(portalClient *portalapi.Client) error {
 	allVersions, err := portalClient.GetSdkVersions()
 	if err != nil {
 		return fmt.Errorf("failed to fetch SDK versions: %w", err)
