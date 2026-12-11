@@ -76,16 +76,7 @@ func (o *getSdkVersionsOpts) Run(cmd *cobra.Command) error {
 		return fmt.Errorf("failed to fetch SDK versions: %w", err)
 	}
 
-	// Filter to only include downloadable versions (those with StoragePath).
-	var versions []portalapi.SdkVersionInfo
-	for _, v := range allVersions {
-		if v.StoragePath != nil {
-			versions = append(versions, v)
-		}
-	}
-
-	// Sort versions by semantic version (descending - newest first).
-	slices.SortFunc(versions, compareSdkVersionsDesc)
+	versions := sdkVersionList(allVersions)
 
 	// Output in desired format.
 	if o.flagFormat == "json" {
@@ -147,4 +138,19 @@ func (o *getSdkVersionsOpts) Run(cmd *cobra.Command) error {
 	}
 
 	return nil
+}
+
+func sdkVersionList(allVersions []portalapi.SdkVersionInfo) []portalapi.SdkVersionInfo {
+	// Filter to only include downloadable versions (those with StoragePath).
+	var versions []portalapi.SdkVersionInfo
+	for _, v := range allVersions {
+		if v.StoragePath != nil {
+			versions = append(versions, v)
+		}
+	}
+
+	// Sort versions by semantic version (descending - newest first).
+	slices.SortFunc(versions, compareSdkVersionsDesc)
+
+	return versions
 }

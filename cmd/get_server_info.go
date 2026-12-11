@@ -224,12 +224,15 @@ func (o *getServerInfoOpts) gatherDeployedServerInfo(ctx context.Context, target
 		}
 	}
 
-	// Return the combined info
+	return newServerInfo(portalInfo, helmInfo, imageInfo), nil
+}
+
+func newServerInfo(portalInfo *portalapi.EnvironmentInfo, helmInfo *helmReleaseInfo, imageInfo *deploymentImageInfo) *serverInfo {
 	return &serverInfo{
 		PortalInfo:  portalInfo,
 		HelmRelease: helmInfo,
 		ImageInfo:   imageInfo,
-	}, nil
+	}
 }
 
 // Extract the Helm release information from a release object into a simpler info class.
