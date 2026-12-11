@@ -69,23 +69,16 @@ func (o *getSdkVersionsOpts) Run(cmd *cobra.Command) error {
 		return err
 	}
 
-	// Fetch SDK versions from the portal.
-	portalClient := portalapi.NewClient(tokenSet)
+	return o.runWithClient(portalapi.NewClient(tokenSet))
+}
+
+func (o *getSdkVersionsOpts) runWithClient(portalClient *portalapi.Client) error {
 	allVersions, err := portalClient.GetSdkVersions()
 	if err != nil {
 		return fmt.Errorf("failed to fetch SDK versions: %w", err)
 	}
 
-	// Filter to only include downloadable versions (those with StoragePath).
-	var versions []portalapi.SdkVersionInfo
-	for _, v := range allVersions {
-		if v.StoragePath != nil {
-			versions = append(versions, v)
-		}
-	}
-
-	// Sort versions by semantic version (descending - newest first).
-	slices.SortFunc(versions, compareSdkVersionsDesc)
+	versions := sdkVersionList(allVersions)
 
 	// Output in desired format.
 	if o.flagFormat == "json" {
@@ -147,4 +140,48 @@ func (o *getSdkVersionsOpts) Run(cmd *cobra.Command) error {
 	}
 
 	return nil
+}
+
+type sdkVersionListItem struct {
+	ID              string  `json:"id"`
+	Version         string  `json:"version"`
+	Name            string  `json:"name"`
+	Description     *string `json:"description"`
+	IsPublic        bool    `json:"is_public"`
+	IsTestAsset     bool    `json:"is_test_asset"`
+	ReleaseDate     *string `json:"release_date"`
+	ReleaseNotesURL *string `json:"release_notes_url"`
+	StoragePath     *string `json:"storage_path"`
+	CreatedAt       string  `json:"created_at"`
+}
+
+func sdkVersionList(allVersions []portalapi.SdkVersionInfo) []sdkVersionListItem {
+	// Filter to only include downloadable versions (those with StoragePath).
+	var versions []portalapi.SdkVersionInfo
+	for _, v := range allVersions {
+		if v.StoragePath != nil {
+			versions = append(versions, v)
+		}
+	}
+
+	// Sort versions by semantic version (descending - newest first).
+	slices.SortFunc(versions, compareSdkVersionsDesc)
+
+	// Keep the nil slice when no versions are downloadable. Scripts see null.
+	var items []sdkVersionListItem
+	for _, v := range versions {
+		items = append(items, sdkVersionListItem{
+			ID:              v.ID,
+			Version:         v.Version,
+			Name:            v.Name,
+			Description:     v.Description,
+			IsPublic:        v.IsPublic,
+			IsTestAsset:     v.IsTestAsset,
+			ReleaseDate:     v.ReleaseDate,
+			ReleaseNotesURL: v.ReleaseNotesURL,
+			StoragePath:     v.StoragePath,
+			CreatedAt:       v.CreatedAt,
+		})
+	}
+	return items
 }

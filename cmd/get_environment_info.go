@@ -128,7 +128,7 @@ func (o *getEnvironmentInfoOpts) Run(cmd *cobra.Command) error {
 	}
 
 	// Only fetch portal info if targeting a managed stack.
-	var portalInfo *portalapi.EnvironmentInfo
+	var portalInfo *portalEnvironmentInfo
 	authProviderName := coalesceString(envConfig.AuthProvider, "metaplay")
 	if authProviderName == "metaplay" {
 		// Fetch information from the portal.
@@ -137,7 +137,7 @@ func (o *getEnvironmentInfoOpts) Run(cmd *cobra.Command) error {
 		if err != nil {
 			return err
 		}
-		portalInfo = info
+		portalInfo = portalEnvironmentOutput(info)
 		portalInfoJSON, err := json.MarshalIndent(portalInfo, "", "  ")
 		if err != nil {
 			return err
@@ -164,8 +164,8 @@ func (o *getEnvironmentInfoOpts) Run(cmd *cobra.Command) error {
 			log.Info().Msgf("Portal information:")
 			log.Info().Msgf("  Name:                 %s", styles.RenderTechnical(portalInfo.Name))
 			log.Info().Msgf("  Human ID:             %s", styles.RenderTechnical(portalInfo.HumanID))
-			log.Info().Msgf("  Environment family:   %s", styles.RenderTechnical(string(portalInfo.Type)))
-			log.Info().Msgf("  Hosting type:         %s", styles.RenderTechnical(string(portalInfo.HostingType)))
+			log.Info().Msgf("  Environment family:   %s", styles.RenderTechnical(portalInfo.Type))
+			log.Info().Msgf("  Hosting type:         %s", styles.RenderTechnical(portalInfo.HostingType))
 			log.Info().Msgf("  Stack domain:         %s", styles.RenderTechnical(portalInfo.StackDomain))
 		} else {
 			log.Info().Msgf("Environment information not available in Metaplay portal")

@@ -30,9 +30,40 @@ type getServerInfoOpts struct {
 
 // serverInfo represents the complete server deployment information
 type serverInfo struct {
-	PortalInfo  *portalapi.EnvironmentInfo `json:"portal_info"`
-	HelmRelease *helmReleaseInfo           `json:"helm_release"`
-	ImageInfo   *deploymentImageInfo       `json:"image_info"`
+	PortalInfo  *portalEnvironmentInfo `json:"portal_info"`
+	HelmRelease *helmReleaseInfo       `json:"helm_release"`
+	ImageInfo   *deploymentImageInfo   `json:"image_info"`
+}
+
+type portalEnvironmentInfo struct {
+	UID         string `json:"id"`
+	ProjectUID  string `json:"project_id"`
+	Name        string `json:"name"`
+	URL         string `json:"url"`
+	CreatedAt   string `json:"created_at"`
+	Type        string `json:"type"`
+	HumanID     string `json:"human_id"`
+	EnvDomain   string `json:"env_domain"`
+	StackDomain string `json:"stack_domain"`
+	HostingType string `json:"hosting_type"`
+}
+
+func portalEnvironmentOutput(env *portalapi.EnvironmentInfo) *portalEnvironmentInfo {
+	if env == nil {
+		return nil
+	}
+	return &portalEnvironmentInfo{
+		UID:         env.UID,
+		ProjectUID:  env.ProjectUID,
+		Name:        env.Name,
+		URL:         env.URL,
+		CreatedAt:   env.CreatedAt,
+		Type:        string(env.Type),
+		HumanID:     env.HumanID,
+		EnvDomain:   env.EnvDomain,
+		StackDomain: env.StackDomain,
+		HostingType: string(env.HostingType),
+	}
 }
 
 type helmReleaseInfo struct {
@@ -124,7 +155,10 @@ func (o *getServerInfoOpts) Run(cmd *cobra.Command) error {
 		return err
 	}
 
-	// Output based on format.
+	return o.printServerInfo(info)
+}
+
+func (o *getServerInfoOpts) printServerInfo(info *serverInfo) error {
 	if o.flagFormat == "json" {
 		// Pretty-print as JSON for full details
 		serverInfoJSON, err := json.MarshalIndent(info, "", "  ")
@@ -143,8 +177,8 @@ func (o *getServerInfoOpts) Run(cmd *cobra.Command) error {
 			log.Info().Msg("Portal information:")
 			log.Info().Msgf("  %-19s %s", "Name:", styles.RenderTechnical(info.PortalInfo.Name))
 			log.Info().Msgf("  %-19s %s", "Human ID:", styles.RenderTechnical(info.PortalInfo.HumanID))
-			log.Info().Msgf("  %-19s %s", "Environment family:", styles.RenderTechnical(string(info.PortalInfo.Type)))
-			log.Info().Msgf("  %-19s %s", "Hosting type:", styles.RenderTechnical(string(info.PortalInfo.HostingType)))
+			log.Info().Msgf("  %-19s %s", "Environment family:", styles.RenderTechnical(info.PortalInfo.Type))
+			log.Info().Msgf("  %-19s %s", "Hosting type:", styles.RenderTechnical(info.PortalInfo.HostingType))
 			log.Info().Msgf("  %-19s %s", "Stack domain:", styles.RenderTechnical(info.PortalInfo.StackDomain))
 		}
 
@@ -224,12 +258,15 @@ func (o *getServerInfoOpts) gatherDeployedServerInfo(ctx context.Context, target
 		}
 	}
 
-	// Return the combined info
+	return newServerInfo(portalInfo, helmInfo, imageInfo), nil
+}
+
+func newServerInfo(portalInfo *portalapi.EnvironmentInfo, helmInfo *helmReleaseInfo, imageInfo *deploymentImageInfo) *serverInfo {
 	return &serverInfo{
-		PortalInfo:  portalInfo,
+		PortalInfo:  portalEnvironmentOutput(portalInfo),
 		HelmRelease: helmInfo,
 		ImageInfo:   imageInfo,
-	}, nil
+	}
 }
 
 // Extract the Helm release information from a release object into a simpler info class.

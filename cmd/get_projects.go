@@ -35,9 +35,9 @@ type orgListItem struct {
 }
 
 type projectListItem struct {
-	ProjectID string                `json:"projectId"`
-	Name      string                `json:"name"`
-	Tier      portalapi.ProjectTier `json:"tier"`
+	ProjectID string `json:"projectId"`
+	Name      string `json:"name"`
+	Tier      string `json:"tier"`
 }
 
 func init() {
@@ -203,7 +203,7 @@ func orgListItems(orgs []portalapi.OrganizationWithProjects) []orgListItem {
 			projects = append(projects, projectListItem{
 				ProjectID: project.HumanID,
 				Name:      project.Name,
-				Tier:      project.Type,
+				Tier:      string(project.Type),
 			})
 		}
 		items = append(items, orgListItem{Organization: org.Name, Role: org.Role, Projects: projects})
