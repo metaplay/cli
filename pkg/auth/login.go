@@ -284,8 +284,9 @@ func MachineLogin(authProvider *AuthProviderConfig, clientID, clientSecret strin
 		"scope":         {"openid email profile offline_access"},
 	}
 
-	// Make the HTTP request to the Metaplay Auth server OAuth2 token endpoint with retry logic
-	body, statusCode, err := httputil.PostFormWithRetry(authProvider.TokenEndpoint, params.Encode())
+	// Make the HTTP request to the Metaplay Auth server OAuth2 token endpoint with retry logic.
+	// A client credentials grant only issues a new token, so it is safe to repeat.
+	body, statusCode, err := httputil.PostForm(context.Background(), httputil.WithRepeatableRetries(httputil.NewRetryClient()), authProvider.TokenEndpoint, params.Encode())
 	if err != nil {
 		return clierrors.Wrap(err, "Failed to authenticate with Metaplay").
 			WithSuggestion("Check your network connection and try again")
@@ -461,9 +462,8 @@ func exchangeCodeForTokens(code, verifier, redirectURI string, authProvider *Aut
 	data.Set("client_id", authProvider.ClientID)
 	data.Set("code_verifier", verifier)
 
-	// Make the HTTP POST request with retry logic for transient errors
-	// Note: Authorization codes are single-use, but retrying on network errors is still safe
-	// since the code won't be consumed if the request never reached the server
+	// Make the HTTP POST request with retry logic. Authorization codes are single-use,
+	// so the request is retried only when it cannot have reached the server.
 	body, statusCode, err := httputil.PostFormWithRetry(authProvider.TokenEndpoint, data.Encode())
 	if err != nil {
 		return nil, fmt.Errorf("failed to send request to token endpoint: %w", err)

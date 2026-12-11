@@ -302,14 +302,14 @@ func (target *TargetEnvironment) getDetails(expectedStatuses ...int) (*Deploymen
 func (target *TargetEnvironment) GetKubeConfigWithEmbeddedCredentials() (string, error) {
 	log.Debug().Msg("Fetching kubeconfig with embedded secret")
 	path := fmt.Sprintf("/v0/credentials/%s/k8s", target.HumanID)
-	config, err := metahttp.Post[string](target.StackApiClient, path, nil, "")
+	config, err := metahttp.Post[string](target.StackApiClient.WithRepeatableRetries(), path, nil, "")
 	return config, err
 }
 
 // Get the Kubernetes credentials in the execcredential format
 func (target *TargetEnvironment) GetKubeExecCredential() (*string, error) {
 	path := fmt.Sprintf("/v0/credentials/%s/k8s?type=execcredential", target.HumanID)
-	credentials, err := metahttp.Post[string](target.StackApiClient, path, nil, "")
+	credentials, err := metahttp.Post[string](target.StackApiClient.WithRepeatableRetries(), path, nil, "")
 	return &credentials, err
 }
 
@@ -515,7 +515,7 @@ func kubeconfigCluster(payload string) (string, []byte, error) {
 // \todo migrate this into StackAPI -- AWS creds should not be given to the client
 func (target *TargetEnvironment) GetAWSCredentials() (*AWSCredentials, error) {
 	path := fmt.Sprintf("/v0/credentials/%s/aws", target.HumanID)
-	awsCredentials, err := metahttp.Post[AWSCredentials](target.StackApiClient, path, nil, "")
+	awsCredentials, err := metahttp.Post[AWSCredentials](target.StackApiClient.WithRepeatableRetries(), path, nil, "")
 	if err != nil {
 		return nil, err
 	}

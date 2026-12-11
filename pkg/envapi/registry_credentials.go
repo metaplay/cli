@@ -81,7 +81,7 @@ func (target *TargetEnvironment) GetRegistryCredentials() (*RegistryCredentials,
 	// A 404 is expected here: it is how a stack older than the endpoint answers.
 	// Every command reaching such a stack's images takes this path and recovers
 	// from it, so it must not be logged as a failed request.
-	credentials, err := metahttp.PostExpecting[RegistryCredentials](target.StackApiClient, path, nil, "", http.StatusNotFound)
+	credentials, err := metahttp.PostExpecting[RegistryCredentials](target.StackApiClient.WithRepeatableRetries(), path, nil, "", http.StatusNotFound)
 	if err != nil {
 		if isHTTPNotFound(err) {
 			return nil, ErrRegistryCredentialsNotServed
