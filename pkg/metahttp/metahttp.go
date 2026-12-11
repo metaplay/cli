@@ -77,9 +77,7 @@ func parseHTTPErrorMessage(body []byte) (string, bool) {
 }
 
 // NewJSONClient creates a new HTTP client with the given auth token set and base URL.
-// Failed requests are retried a few times to mitigate network errors, as httputil.NewRetryClient
-// decides: a request that may change something on the server is not sent again
-// once the server may have acted on it.
+// Failed requests are retried as httputil.NewRetryClient decides.
 func NewJSONClient(tokenSet *auth.TokenSet, baseURL string) *Client {
 	restyClient := httputil.NewRetryClient().
 		SetAuthToken(tokenSet.AccessToken).

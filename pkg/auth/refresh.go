@@ -168,7 +168,7 @@ func refreshTokenSet(tokenSet *TokenSet, authProvider *AuthProviderConfig, timeo
 	// session.
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	body, statusCode, err := httputil.PostFormWithRetryContext(ctx, authProvider.TokenEndpoint, data.Encode())
+	body, statusCode, err := httputil.PostForm(ctx, httputil.NewRetryClient(), authProvider.TokenEndpoint, data)
 	if err != nil {
 		log.Error().Msgf("Failed to refresh tokens via endpoint %s: %v", authProvider.TokenEndpoint, err)
 		if err.Error() == "x509: certificate signed by unknown authority" {

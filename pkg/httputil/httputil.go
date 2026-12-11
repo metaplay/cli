@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"time"
 
@@ -33,9 +34,9 @@ func isTransientError(resp *resty.Response, err error) bool {
 
 // isRequestNotSent reports whether err shows that a request never reached the
 // server: the connection could not be opened (refused, unreachable, DNS failure,
-// dial timeout), either to the server or to an HTTPS proxy. Go reports a failed
-// proxy connection as "proxyconnect" wrapping the "dial" error, and it always
-// happens before the request is written.
+// dial timeout), either to the server or to a proxy. Go reports any failure to
+// connect to a proxy (dial, or TLS to an https proxy) as "proxyconnect", and only
+// while opening the connection, before the request is written.
 func isRequestNotSent(err error) bool {
 	opErr, ok := errors.AsType[*net.OpError](err)
 	return ok && (opErr.Op == "dial" || opErr.Op == "proxyconnect")
@@ -108,27 +109,13 @@ func GetBytesWithRetry(url string) ([]byte, error) {
 	return resp.Body(), nil
 }
 
-// PostFormWithRetry performs a form-encoded POST to the specified URL without authentication.
-// Returns the response body as bytes and the HTTP status code. The request is
-// retried only when the server cannot have acted on it (see isRetryableError).
-func PostFormWithRetry(url string, formData string) ([]byte, int, error) {
-	return PostFormWithRetryContext(context.Background(), url, formData)
-}
-
-// PostFormWithRetryContext is PostFormWithRetry, giving up, retries and all,
-// once ctx is done.
-func PostFormWithRetryContext(ctx context.Context, url string, formData string) ([]byte, int, error) {
-	return PostForm(ctx, NewRetryClient(), url, formData)
-}
-
-// PostForm performs a form-encoded POST to the specified URL with client, giving
-// up, retries and all, once ctx is done. Returns the response body as bytes and
-// the HTTP status code.
-func PostForm(ctx context.Context, client *resty.Client, url string, formData string) ([]byte, int, error) {
+// PostForm performs a form-encoded POST of form to url with client, giving up,
+// retries and all, once ctx is done. Returns the response body as bytes and the
+// HTTP status code.
+func PostForm(ctx context.Context, client *resty.Client, url string, form neturl.Values) ([]byte, int, error) {
 	resp, err := client.R().
 		SetContext(ctx).
-		SetHeader("Content-Type", "application/x-www-form-urlencoded").
-		SetBody(formData).
+		SetFormDataFromValues(form).
 		Post(url)
 	if err != nil {
 		return nil, 0, fmt.Errorf("POST request to %s failed: %w", url, err)

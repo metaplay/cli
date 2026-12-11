@@ -272,8 +272,7 @@ func TestLoadAndRefreshTokenSet_KeepsTheSessionUnlessTheGrantIsRefused(t *testin
 			if wantLogin := !test.wantKept; strings.Contains(cliErr.Suggestion, "auth login") != wantLogin {
 				t.Errorf("suggestion = %q, want it to say to log in: %v", cliErr.Suggestion, wantLogin)
 			}
-			// The endpoint may have spent the refresh token before failing, and
-			// presenting it again can revoke the session, so it is sent once.
+			// The refresh token is sent once.
 			if got := requests.Load(); got != 1 {
 				t.Errorf("refresh sent %d times, want 1", got)
 			}

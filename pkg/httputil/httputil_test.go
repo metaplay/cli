@@ -74,38 +74,36 @@ func countingServer(t *testing.T, status int) (*httptest.Server, *atomic.Int32) 
 	return server, &requests
 }
 
-func TestRetryClient_DoesNotResendPostAfter5xx(t *testing.T) {
-	server, requests := countingServer(t, http.StatusGatewayTimeout)
-	resp, err := newFastRetryClient().R().Post(server.URL)
-	if err != nil || resp.StatusCode() != http.StatusGatewayTimeout {
-		t.Fatalf("got status %v, error %v, want the 504", resp.StatusCode(), err)
+func TestRetryClient_ResendsOnlyWhatIsSafe(t *testing.T) {
+	cases := []struct {
+		name         string
+		client       func() *resty.Client
+		method       string
+		firstStatus  int
+		wantStatus   int
+		wantRequests int32
+	}{
+		{"POST is not resent after a 504", newFastRetryClient, http.MethodPost, http.StatusGatewayTimeout, http.StatusGatewayTimeout, 1},
+		{"GET is retried after a 503", newFastRetryClient, http.MethodGet, http.StatusServiceUnavailable, http.StatusOK, 2},
+		{"repeatable POST is retried after a 503", func() *resty.Client { return WithRepeatableRetries(newFastRetryClient()) }, http.MethodPost, http.StatusServiceUnavailable, http.StatusOK, 2},
 	}
-	if got := requests.Load(); got != 1 {
-		t.Fatalf("POST sent %d times, want 1", got)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server, requests := countingServer(t, tc.firstStatus)
+			resp, err := tc.client().R().Execute(tc.method, server.URL)
+			if err != nil || resp.StatusCode() != tc.wantStatus {
+				t.Fatalf("got status %v, error %v, want status %d", resp.StatusCode(), err, tc.wantStatus)
+			}
+			if got := requests.Load(); got != tc.wantRequests {
+				t.Fatalf("sent %d requests, want %d", got, tc.wantRequests)
+			}
+		})
 	}
 }
 
-func TestRetryClient_RetriesGetAfter5xx(t *testing.T) {
-	server, requests := countingServer(t, http.StatusServiceUnavailable)
-	resp, err := newFastRetryClient().R().Get(server.URL)
-	if err != nil || resp.StatusCode() != http.StatusOK {
-		t.Fatalf("got status %v, error %v, want 200 after a retry", resp.StatusCode(), err)
-	}
-	if got := requests.Load(); got != 2 {
-		t.Fatalf("GET sent %d times, want 2", got)
-	}
-}
-
-func TestWithRepeatableRetries_RetriesPostAfter5xx(t *testing.T) {
-	server, requests := countingServer(t, http.StatusServiceUnavailable)
-	client := newFastRetryClient()
-	resp, err := WithRepeatableRetries(client).R().Post(server.URL)
-	if err != nil || resp.StatusCode() != http.StatusOK {
-		t.Fatalf("got status %v, error %v, want 200 after a retry", resp.StatusCode(), err)
-	}
-	if got := requests.Load(); got != 2 {
-		t.Fatalf("POST sent %d times, want 2", got)
-	}
+func TestWithRepeatableRetries_LeavesOriginalClientUnchanged(t *testing.T) {
+	client := NewRetryClient()
+	_ = WithRepeatableRetries(client)
 	if len(client.RetryConditions) != 1 {
 		t.Fatalf("original client has %d retry conditions, want 1", len(client.RetryConditions))
 	}
