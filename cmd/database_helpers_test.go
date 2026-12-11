@@ -6,7 +6,9 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -575,4 +577,65 @@ func TestRunShardOperation_InitiateFailureSuggestsCheckingOperations(t *testing.
 			}
 		})
 	}
+}
+
+// A shard's details and suggestion can say that its operation may be running,
+// so they must reach the user with --all-shards and with --format=json.
+func TestShardResults_KeepDetailsAndSuggestion(t *testing.T) {
+	results := []shardOperationResult{
+		{ShardIndex: 0, Operation: &envapi.DatabaseOperation{OperationID: "op-0"}},
+		{ShardIndex: 1, Err: clierrors.New("Failed to rollback: gateway timeout").
+			WithDetails("The request may have reached the server").
+			WithSuggestion("Check with 'metaplay database list-operations test-env'")},
+	}
+	wantSuggestion := "Check with 'metaplay database list-operations test-env'"
+
+	t.Run("summary error", func(t *testing.T) {
+		cliErr, ok := clierrors.AsCLIError(aggregateShardResults("rollback", results))
+		if !ok {
+			t.Fatal("expected a CLIError")
+		}
+		joined := strings.Join(cliErr.Details, "\n")
+		for _, want := range []string{
+			"shard 1: Failed to rollback: gateway timeout",
+			"shard 1: The request may have reached the server",
+			"shard 1: " + wantSuggestion,
+		} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("details %q do not contain %q", joined, want)
+			}
+		}
+	})
+
+	t.Run("JSON", func(t *testing.T) {
+		stdout := os.Stdout
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.Stdout = writer
+		printErr := printShardResultsJSON("rollback", results)
+		os.Stdout = stdout
+		_ = writer.Close()
+		out, _ := io.ReadAll(reader)
+
+		if printErr == nil {
+			t.Fatal("expected an error for the failed shard")
+		}
+		var doc struct {
+			Results []struct {
+				ShardIndex int      `json:"shardIndex"`
+				Error      string   `json:"error"`
+				Details    []string `json:"details"`
+				Suggestion string   `json:"suggestion"`
+			} `json:"results"`
+		}
+		if err := json.Unmarshal(out, &doc); err != nil {
+			t.Fatalf("stdout is not one JSON document: %v\n%s", err, out)
+		}
+		failed := doc.Results[1]
+		if failed.Suggestion != wantSuggestion || len(failed.Details) != 1 {
+			t.Fatalf("shard 1 entry lost its details or suggestion: %+v", failed)
+		}
+	})
 }

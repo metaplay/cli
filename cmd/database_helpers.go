@@ -616,12 +616,23 @@ func describeOperationHeartbeat(elapsed time.Duration, op *envapi.DatabaseOperat
 // the failed shards. Intended for --all-shards fan-out commands.
 func aggregateShardResults(operationDescription string, results []shardOperationResult) error {
 	var failed []string
+	failedCount := 0
 	for _, r := range results {
-		if r.Err != nil {
-			failed = append(failed, fmt.Sprintf("shard %d: %s", r.ShardIndex, r.Err.Error()))
+		if r.Err == nil {
+			continue
+		}
+		failedCount++
+		// CLIError.Error() is the message alone, so carry the details and the
+		// suggestion over too: they can say the operation may be running.
+		message, details, suggestion := describeError(r.Err)
+		failed = append(failed, fmt.Sprintf("shard %d: %s", r.ShardIndex, message))
+		for _, line := range append(details, suggestion) {
+			if line != "" {
+				failed = append(failed, fmt.Sprintf("shard %d: %s", r.ShardIndex, line))
+			}
 		}
 	}
-	if len(failed) == 0 {
+	if failedCount == 0 {
 		return nil
 	}
 	// Single-shard commands: return the shard's error directly. Wrapping it
@@ -631,6 +642,15 @@ func aggregateShardResults(operationDescription string, results []shardOperation
 	if len(results) == 1 {
 		return results[0].Err
 	}
-	return clierrors.Newf("%s failed on %d of %d shards", operationDescription, len(failed), len(results)).
+	return clierrors.Newf("%s failed on %d of %d shards", operationDescription, failedCount, len(results)).
 		WithDetails(failed...)
+}
+
+// describeError splits err into its message, details and suggestion. Only a
+// CLIError has details and a suggestion.
+func describeError(err error) (message string, details []string, suggestion string) {
+	if cliErr, ok := clierrors.AsCLIError(err); ok {
+		return cliErr.Message, cliErr.Details, cliErr.Suggestion
+	}
+	return err.Error(), nil, ""
 }
