@@ -15,7 +15,9 @@ import (
 
 	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/internal/tui"
+	"github.com/metaplay/cli/pkg/auth"
 	"github.com/metaplay/cli/pkg/envapi"
+	"github.com/metaplay/cli/pkg/httputil"
 	"github.com/metaplay/cli/pkg/metahttp"
 	"github.com/metaplay/cli/pkg/metaproj"
 	"github.com/metaplay/cli/pkg/styles"
@@ -44,6 +46,7 @@ import (
 func resolveEnvironmentForDatabaseOps(
 	ctx context.Context,
 	argEnvironment string,
+	waitsForOperation bool,
 ) (*metaproj.ProjectEnvironmentConfig, *envapi.TargetEnvironment, *envapi.DatabaseCapabilitiesResponse, error) {
 	project, err := tryResolveProject()
 	if err != nil {
@@ -52,6 +55,29 @@ func resolveEnvironmentForDatabaseOps(
 	envConfig, tokenSet, err := resolveEnvironment(ctx, project, argEnvironment)
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	// The StackAPI client keeps the access token it is created with, so a command
+	// that waits for an operation needs a token that outlives the wait. Reload the
+	// session only when the token in hand is too short-lived: the stored session
+	// can be older than it, when saving a refreshed session failed.
+	if waitsForOperation {
+		expiresAt, err := auth.AccessTokenExpiresAt(tokenSet)
+		if err != nil {
+			return nil, nil, nil, clierrors.Wrap(err, "Failed to parse access token expiration")
+		}
+		if time.Until(expiresAt) < databaseOperationTokenValidity {
+			authProvider, err := getAuthProvider(project, envConfig.AuthProvider)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			refreshed, err := auth.LoadAndRefreshTokenSetValidFor(authProvider, databaseOperationTokenValidity)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			if refreshed != nil {
+				tokenSet = refreshed
+			}
+		}
 	}
 	targetEnv := envapi.NewTargetEnvironment(tokenSet, envConfig.StackDomain, envConfig.HumanID)
 
@@ -69,6 +95,13 @@ func resolveEnvironmentForDatabaseOps(
 	return envConfig, targetEnv, caps, nil
 }
 
+// databaseOperationTokenValidity is how long the access token must stay valid
+// when a command starts that may wait for an operation to finish. A shorter-lived
+// token is refreshed first. A wait that outlives the token fails with 401, while
+// the operation itself continues on the server. Snapshot creation and rollback
+// normally finish well within this time.
+const databaseOperationTokenValidity = 6 * time.Hour
+
 // Output format constants used by database commands that support --format.
 const (
 	databaseFormatText = "text"
@@ -84,6 +117,15 @@ func validateDatabaseFormat(flagFormat string) error {
 	default:
 		return clierrors.NewUsageErrorf("Invalid format %q", flagFormat).
 			WithSuggestion("Use --format=text for human-readable output or --format=json for scripting")
+	}
+}
+
+// redirectLogForJSON sends the log to stderr when the output format is JSON, so
+// stdout carries only the JSON document. Progress lines, heartbeats, warnings and
+// login prompts all go through the log. Call it first in Run().
+func redirectLogForJSON(flagFormat string) {
+	if flagFormat == databaseFormatJSON {
+		log.Logger = stderrLogger
 	}
 }
 
@@ -464,7 +506,14 @@ func waitForDatabaseOperation(
 
 		op, err := target.GetDatabaseOperation(operationID)
 		if err != nil {
-			return nil, mapDatabaseHTTPError(err, "get operation")
+			err = mapDatabaseHTTPError(err, "get operation")
+			if cliErr, ok := clierrors.AsCLIError(err); ok {
+				err = cliErr.WithDetails(
+					"The operation continues on the server. Check it with:",
+					fmt.Sprintf("  metaplay database operation-status %s %s --watch", target.HumanID, operationID),
+				)
+			}
+			return nil, err
 		}
 		statusChanged := op.Status != lastStatus
 		if statusChanged {
@@ -521,10 +570,15 @@ func runShardOperation(
 
 	op, err := initiate()
 	if err != nil {
-		return shardOperationResult{
-			ShardIndex: shardIndex,
-			Err:        mapDatabaseHTTPError(err, operationDescription),
+		mapped := mapDatabaseHTTPError(err, operationDescription)
+		// After a 5xx or a lost response the server may have started the operation,
+		// so running the command again could start it twice.
+		if cliErr, ok := clierrors.AsCLIError(mapped); ok && requestMayHaveReachedServer(err) {
+			mapped = cliErr.WithSuggestion(fmt.Sprintf(
+				"The %s may have started anyway. Check with 'metaplay database list-operations %s' before running the command again",
+				operationDescription, target.HumanID))
 		}
+		return shardOperationResult{ShardIndex: shardIndex, Err: mapped}
 	}
 	log.Info().Msgf("%s%s %s accepted (op: %s)",
 		prefix,
@@ -532,40 +586,63 @@ func runShardOperation(
 		operationDescription,
 		styles.RenderTechnical(op.OperationID))
 
-	if noWait || op.IsTerminal() {
+	if noWait {
 		return shardOperationResult{ShardIndex: shardIndex, Operation: op}
 	}
 
+	// The helper returns op unchanged when it is already terminal: the backend
+	// can report an outcome in the response that initiated the operation.
 	final, err := waitForDatabaseOperation(ctx, target, op,
 		func(u *envapi.DatabaseOperation) {
 			log.Info().Msgf("%s  status: %s", prefix, renderOperationStatusStyled(u.Status))
 		},
 		func(elapsed time.Duration, u *envapi.DatabaseOperation) {
-			msg := fmt.Sprintf("still %s (elapsed %s)", u.Status, formatElapsed(elapsed))
-			if u.Progress != nil {
-				msg = fmt.Sprintf("still %s (elapsed %s, %d%%)", u.Status, formatElapsed(elapsed), *u.Progress)
-			}
-			log.Info().Msgf("%s  %s %s", prefix, styles.RenderMuted("…"), msg)
+			log.Info().Msgf("%s  %s %s", prefix, styles.RenderMuted("…"), describeOperationHeartbeat(elapsed, u))
 		})
 	if err != nil {
 		return shardOperationResult{ShardIndex: shardIndex, Operation: op, Err: err}
 	}
 
-	if final.Status == envapi.DatabaseOperationStatusFailed {
-		msg := "operation failed"
-		if final.Error != nil && *final.Error != "" {
-			msg = *final.Error
-		}
-		return shardOperationResult{
-			ShardIndex: shardIndex,
-			Operation:  final,
-			Err: clierrors.Newf("%s%s failed: %s",
-				prefix, operationDescription, msg),
-		}
+	if err := operationFailedError(final, prefix+operationDescription); err != nil {
+		return shardOperationResult{ShardIndex: shardIndex, Operation: final, Err: err}
 	}
 
 	log.Info().Msgf("%s%s %s completed", prefix, styles.RenderSuccess("✓"), operationDescription)
 	return shardOperationResult{ShardIndex: shardIndex, Operation: final}
+}
+
+// requestMayHaveReachedServer reports whether a failed request may still have
+// been acted on: the server answered with a 5xx, or the request failed after the
+// connection was opened (a timeout or a reset). A 4xx answer, or a connection
+// that could not be opened, means the server did not act.
+func requestMayHaveReachedServer(err error) bool {
+	var httpErr *metahttp.HTTPError
+	if errors.As(err, &httpErr) {
+		return httpErr.StatusCode >= http.StatusInternalServerError
+	}
+	return !httputil.IsRequestNotSent(err)
+}
+
+// operationFailedError returns an error naming subject and the backend's error
+// message if op has failed, and nil otherwise.
+func operationFailedError(op *envapi.DatabaseOperation, subject string) error {
+	if op.Status != envapi.DatabaseOperationStatusFailed {
+		return nil
+	}
+	msg := "operation failed"
+	if op.Error != nil && *op.Error != "" {
+		msg = *op.Error
+	}
+	return clierrors.Newf("%s failed: %s", subject, msg)
+}
+
+// describeOperationHeartbeat renders the periodic progress line shown while an
+// operation's status stays the same, eg, "still in-progress (elapsed 2m, 40%)".
+func describeOperationHeartbeat(elapsed time.Duration, op *envapi.DatabaseOperation) string {
+	if op.Progress != nil {
+		return fmt.Sprintf("still %s (elapsed %s, %d%%)", op.Status, formatElapsed(elapsed), *op.Progress)
+	}
+	return fmt.Sprintf("still %s (elapsed %s)", op.Status, formatElapsed(elapsed))
 }
 
 // aggregateShardResults joins multiple per-shard results into a single error

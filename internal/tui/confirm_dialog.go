@@ -93,6 +93,12 @@ func DoConfirmDialog(ctx context.Context, title string, body string, question st
 	return runConfirmDialog(ctx, title, body, question, true)
 }
 
+// Show the user a confirm dialog and wait for a yes/no answer. Defaults to 'no', so
+// pressing Enter does not confirm. Use it for destructive operations.
+func DoConfirmDialogDefaultNo(ctx context.Context, title string, body string, question string) (bool, error) {
+	return runConfirmDialog(ctx, title, body, question, false)
+}
+
 // Show the user a one-line confirm question and wait for a yes/no answer. Defaults to 'yes'.
 func DoConfirmQuestion(ctx context.Context, question string) (bool, error) {
 	return runConfirmDialog(ctx, "", "", question, true)

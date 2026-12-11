@@ -86,7 +86,7 @@ func (o *databaseSnapshotDeleteOpts) Prepare(cmd *cobra.Command, args []string) 
 func (o *databaseSnapshotDeleteOpts) Run(cmd *cobra.Command) error {
 	ctx := cmd.Context()
 
-	envConfig, targetEnv, _, err := resolveEnvironmentForDatabaseOps(ctx, o.argEnvironment)
+	envConfig, targetEnv, _, err := resolveEnvironmentForDatabaseOps(ctx, o.argEnvironment, true)
 	if err != nil {
 		return err
 	}
@@ -117,7 +117,7 @@ func (o *databaseSnapshotDeleteOpts) Run(cmd *cobra.Command) error {
 
 	if !o.flagYes {
 		// Interactive mode only (Prepare() enforces --yes in non-interactive).
-		ok, err := tui.DoConfirmDialog(
+		ok, err := tui.DoConfirmDialogDefaultNo(
 			ctx,
 			"Delete manual snapshot",
 			fmt.Sprintf("Snapshot: %s\nShard: %d\nCreated: %s",

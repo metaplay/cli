@@ -18,7 +18,6 @@ import (
 	"github.com/metaplay/cli/pkg/envapi"
 	"github.com/metaplay/cli/pkg/helmutil"
 	"github.com/metaplay/cli/pkg/metaproj"
-	"github.com/metaplay/cli/pkg/portalapi"
 	"github.com/metaplay/cli/pkg/styles"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
@@ -109,16 +108,17 @@ func (o *databaseRollbackOpts) Prepare(cmd *cobra.Command, args []string) error 
 }
 
 func (o *databaseRollbackOpts) Run(cmd *cobra.Command) error {
+	redirectLogForJSON(o.flagFormat)
+
 	ctx := cmd.Context()
 
-	envConfig, targetEnv, caps, err := resolveEnvironmentForDatabaseOps(ctx, o.argEnvironment)
+	envConfig, targetEnv, caps, err := resolveEnvironmentForDatabaseOps(ctx, o.argEnvironment, true)
 	if err != nil {
 		return err
 	}
 
-	if envConfig.Type == portalapi.EnvironmentTypeProduction && !o.flagConfirmProduction {
-		return clierrors.Newf("Production environment detected: %s", envConfig.Name).
-			WithSuggestion("Pass --confirm-production to confirm rolling back a production environment")
+	if err := requireProductionConfirmation(envConfig, o.flagConfirmProduction); err != nil {
+		return err
 	}
 
 	shardIndices, err := resolveTargetShards(ctx, caps, o.flagShard, o.flagAllShards)
@@ -261,7 +261,7 @@ func (o *databaseRollbackOpts) confirmInteractively(
 		formatShardList(shardIndices),
 		formatDatabaseTime(targetTime),
 	)
-	ok, err := tui.DoConfirmDialog(ctx, "Roll back database", body, "Continue?")
+	ok, err := tui.DoConfirmDialogDefaultNo(ctx, "Roll back database", body, "Continue?")
 	if err != nil {
 		return err
 	}

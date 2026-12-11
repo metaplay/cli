@@ -32,12 +32,12 @@ func isTransientError(resp *resty.Response, err error) bool {
 	return statusCode == 429 || statusCode == 500 || statusCode == 502 || statusCode == 503 || statusCode == 504
 }
 
-// isRequestNotSent reports whether err shows that a request never reached the
+// IsRequestNotSent reports whether err shows that a request never reached the
 // server: the connection could not be opened (refused, unreachable, DNS failure,
 // dial timeout), either to the server or to a proxy. Go reports any failure to
 // connect to a proxy (dial, or TLS to an https proxy) as "proxyconnect", and only
 // while opening the connection, before the request is written.
-func isRequestNotSent(err error) bool {
+func IsRequestNotSent(err error) bool {
 	opErr, ok := errors.AsType[*net.OpError](err)
 	return ok && (opErr.Op == "dial" || opErr.Op == "proxyconnect")
 }
@@ -98,7 +98,7 @@ func isRetryableError(resp *resty.Response, err error) bool {
 		return false
 	}
 	if err != nil {
-		return isRequestNotSent(err)
+		return IsRequestNotSent(err)
 	}
 	return resp.StatusCode() == http.StatusTooManyRequests
 }

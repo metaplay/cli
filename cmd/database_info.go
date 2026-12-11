@@ -86,7 +86,9 @@ func (o *databaseInfoOpts) Prepare(cmd *cobra.Command, args []string) error {
 }
 
 func (o *databaseInfoOpts) Run(cmd *cobra.Command) error {
-	envConfig, targetEnv, caps, err := resolveEnvironmentForDatabaseOps(cmd.Context(), o.argEnvironment)
+	redirectLogForJSON(o.flagFormat)
+
+	envConfig, targetEnv, caps, err := resolveEnvironmentForDatabaseOps(cmd.Context(), o.argEnvironment, false)
 	if err != nil {
 		return err
 	}

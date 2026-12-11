@@ -9,7 +9,6 @@ import (
 	"sort"
 	"time"
 
-	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/pkg/envapi"
 	"github.com/metaplay/cli/pkg/styles"
 	"github.com/rs/zerolog/log"
@@ -67,9 +66,11 @@ func (o *databaseOperationStatusOpts) Prepare(cmd *cobra.Command, args []string)
 }
 
 func (o *databaseOperationStatusOpts) Run(cmd *cobra.Command) error {
+	redirectLogForJSON(o.flagFormat)
+
 	ctx := cmd.Context()
 
-	_, targetEnv, _, err := resolveEnvironmentForDatabaseOps(ctx, o.argEnvironment)
+	_, targetEnv, _, err := resolveEnvironmentForDatabaseOps(ctx, o.argEnvironment, o.flagWatch)
 	if err != nil {
 		return err
 	}
@@ -79,39 +80,44 @@ func (o *databaseOperationStatusOpts) Run(cmd *cobra.Command) error {
 		return mapDatabaseHTTPError(err, "get operation")
 	}
 
-	if !o.flagWatch || op.IsTerminal() {
+	if !o.flagWatch {
 		return o.render(op)
 	}
 
-	// Render the initial snapshot, then delegate to the shared wait helper
-	// so the watch loop gets the same heartbeat cadence as create/delete/
-	// rollback and we only maintain one poll implementation.
-	if err := o.render(op); err != nil {
-		return err
+	// With --watch, the exit code reports the outcome, whether the operation
+	// fails during the watch or had already failed before it started. In text
+	// mode, the initial state and each status change are rendered. In JSON mode,
+	// stdout carries one document: the final state.
+	jsonMode := o.flagFormat == databaseFormatJSON
+	if !jsonMode {
+		if err := o.render(op); err != nil {
+			return err
+		}
 	}
+	// The shared wait helper gives the same heartbeat cadence as
+	// create/delete/rollback, so only one poll implementation is kept. It
+	// returns an operation that is already terminal without polling.
 	final, err := waitForDatabaseOperation(ctx, targetEnv, op,
 		func(u *envapi.DatabaseOperation) {
+			if jsonMode {
+				log.Info().Msgf("  status: %s", renderOperationStatusStyled(u.Status))
+				return
+			}
 			log.Info().Msg("")
 			_ = o.render(u)
 		},
 		func(elapsed time.Duration, u *envapi.DatabaseOperation) {
-			msg := fmt.Sprintf("still %s (elapsed %s)", u.Status, formatElapsed(elapsed))
-			if u.Progress != nil {
-				msg = fmt.Sprintf("still %s (elapsed %s, %d%%)", u.Status, formatElapsed(elapsed), *u.Progress)
-			}
-			log.Info().Msgf("  %s %s", styles.RenderMuted("…"), msg)
+			log.Info().Msgf("  %s %s", styles.RenderMuted("…"), describeOperationHeartbeat(elapsed, u))
 		})
 	if err != nil {
 		return err
 	}
-	if final.Status == envapi.DatabaseOperationStatusFailed {
-		msg := "operation failed"
-		if final.Error != nil && *final.Error != "" {
-			msg = *final.Error
+	if jsonMode {
+		if err := o.render(final); err != nil {
+			return err
 		}
-		return clierrors.Newf("Operation %s failed: %s", final.OperationID, msg)
 	}
-	return nil
+	return operationFailedError(final, fmt.Sprintf("Operation %s", final.OperationID))
 }
 
 func (o *databaseOperationStatusOpts) render(op *envapi.DatabaseOperation) error {

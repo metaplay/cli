@@ -508,3 +508,70 @@ func TestDatabaseAvailabilityErrorMapping(t *testing.T) {
 		})
 	}
 }
+
+// An operation can already be terminal in the response that initiated it. A
+// failed one must be reported as a failure, not as accepted.
+func TestRunShardOperation_TerminalOnInitiate(t *testing.T) {
+	backendError := "snapshot quota exceeded"
+	cases := []struct {
+		name    string
+		op      envapi.DatabaseOperation
+		noWait  bool
+		wantErr string
+	}{
+		{"failed", envapi.DatabaseOperation{OperationID: "op-1", Status: envapi.DatabaseOperationStatusFailed, Error: &backendError}, false, "rollback failed: snapshot quota exceeded"},
+		{"failed without message", envapi.DatabaseOperation{OperationID: "op-1", Status: envapi.DatabaseOperationStatusFailed}, false, "rollback failed: operation failed"},
+		{"completed", envapi.DatabaseOperation{OperationID: "op-1", Status: envapi.DatabaseOperationStatusCompleted}, false, ""},
+		// --no-wait reports only that the request was accepted.
+		{"failed with --no-wait", envapi.DatabaseOperation{OperationID: "op-1", Status: envapi.DatabaseOperationStatusFailed, Error: &backendError}, true, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			op := tc.op
+			// No server: a terminal operation must not be polled.
+			result := runShardOperation(context.Background(), nil, 0, "rollback",
+				func() (*envapi.DatabaseOperation, error) { return &op, nil },
+				tc.noWait, false)
+			if tc.wantErr == "" {
+				if result.Err != nil {
+					t.Fatalf("expected no error, got %v", result.Err)
+				}
+			} else if result.Err == nil || result.Err.Error() != tc.wantErr {
+				t.Fatalf("expected error %q, got %v", tc.wantErr, result.Err)
+			}
+			if result.Operation == nil || result.Operation.OperationID != "op-1" {
+				t.Fatalf("expected the operation in the result, got %+v", result.Operation)
+			}
+		})
+	}
+}
+
+// After an answer the server may have acted on, the error tells the user to check
+// for a running operation before trying again. After a 4xx it does not.
+func TestRunShardOperation_InitiateFailureSuggestsCheckingOperations(t *testing.T) {
+	target := &envapi.TargetEnvironment{HumanID: "test-env"}
+	cases := []struct {
+		name        string
+		err         error
+		wantSuggest bool
+	}{
+		{"504 from proxy", &metahttp.HTTPError{StatusCode: http.StatusGatewayTimeout}, true},
+		{"connection reset", errors.New("read: connection reset by peer"), true},
+		{"409 conflict", &metahttp.HTTPError{StatusCode: http.StatusConflict, Message: "cluster is busy"}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			result := runShardOperation(context.Background(), target, 0, "rollback",
+				func() (*envapi.DatabaseOperation, error) { return nil, tc.err },
+				false, false)
+			cliErr, ok := clierrors.AsCLIError(result.Err)
+			if !ok {
+				t.Fatalf("expected a CLIError, got %v", result.Err)
+			}
+			gotSuggest := strings.Contains(cliErr.Suggestion, "metaplay database list-operations test-env")
+			if gotSuggest != tc.wantSuggest {
+				t.Fatalf("suggestion %q: got list-operations hint %v, want %v", cliErr.Suggestion, gotSuggest, tc.wantSuggest)
+			}
+		})
+	}
+}
