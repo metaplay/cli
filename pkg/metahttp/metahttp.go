@@ -6,6 +6,7 @@ package metahttp
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -40,6 +41,9 @@ type HTTPError struct {
 	URL        string // Full request URL (base URL + path)
 	Body       []byte // Raw response body
 	Message    string // Parsed error message from the response body, or empty if none could be parsed
+
+	// Whether the server may have acted on the request (see MayHaveBeenProcessed).
+	MayHaveBeenProcessed bool
 }
 
 // Error implements the error interface.
@@ -48,6 +52,30 @@ func (e *HTTPError) Error() string {
 		return fmt.Sprintf("%s %s failed with status %d: %s", e.Method, e.URL, e.StatusCode, e.Message)
 	}
 	return fmt.Sprintf("%s %s failed with status %d", e.Method, e.URL, e.StatusCode)
+}
+
+// requestError is returned by Request when the request got no HTTP answer, such
+// as when the connection could not be opened or was lost.
+type requestError struct {
+	err                  error
+	mayHaveBeenProcessed bool
+}
+
+func (e *requestError) Error() string { return e.err.Error() }
+func (e *requestError) Unwrap() error { return e.err }
+
+// MayHaveBeenProcessed reports whether the server may have acted on the request
+// that failed with err, so that sending it again could repeat its effect (see
+// httputil.MayHaveBeenProcessed). An error that does not come from Request counts
+// as processed, since nothing shows that the server did not act.
+func MayHaveBeenProcessed(err error) bool {
+	if httpErr, ok := errors.AsType[*HTTPError](err); ok {
+		return httpErr.MayHaveBeenProcessed
+	}
+	if reqErr, ok := errors.AsType[*requestError](err); ok {
+		return reqErr.mayHaveBeenProcessed
+	}
+	return true
 }
 
 // parseHTTPErrorMessage extracts a user-readable error message from an HTTP
@@ -245,7 +273,10 @@ func RequestExpecting[TResponse any](c *Client, method string, url string, body 
 
 	// Handle request errors
 	if err != nil {
-		return result, fmt.Errorf("%s request to %s%s failed: %w", method, c.BaseURL, url, err)
+		return result, &requestError{
+			err:                  fmt.Errorf("%s request to %s%s failed: %w", method, c.BaseURL, url, err),
+			mayHaveBeenProcessed: httputil.MayHaveBeenProcessed(response, err),
+		}
 	}
 
 	// Log the raw request with sensitive headers redacted.
@@ -292,6 +323,8 @@ func RequestExpecting[TResponse any](c *Client, method string, url string, body 
 			URL:        requestURL,
 			Body:       errorBody,
 			Message:    parsedMessage,
+
+			MayHaveBeenProcessed: httputil.MayHaveBeenProcessed(response, nil),
 		}
 	}
 

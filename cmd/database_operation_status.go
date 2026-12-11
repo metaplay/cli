@@ -94,9 +94,6 @@ func (o *databaseOperationStatusOpts) Run(cmd *cobra.Command) error {
 			return err
 		}
 	}
-	// The shared wait helper gives the same heartbeat cadence as
-	// create/delete/rollback, so only one poll implementation is kept. It
-	// returns an operation that is already terminal without polling.
 	final, err := waitForDatabaseOperation(ctx, targetEnv, op,
 		func(u *envapi.DatabaseOperation) {
 			if jsonMode {

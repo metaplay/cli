@@ -515,29 +515,30 @@ func TestRunShardOperation_TerminalOnInitiate(t *testing.T) {
 	backendError := "snapshot quota exceeded"
 	cases := []struct {
 		name    string
-		op      envapi.DatabaseOperation
+		status  string
+		errMsg  *string
 		noWait  bool
 		wantErr string
 	}{
-		{"failed", envapi.DatabaseOperation{OperationID: "op-1", Status: envapi.DatabaseOperationStatusFailed, Error: &backendError}, false, "rollback failed: snapshot quota exceeded"},
-		{"failed without message", envapi.DatabaseOperation{OperationID: "op-1", Status: envapi.DatabaseOperationStatusFailed}, false, "rollback failed: operation failed"},
-		{"completed", envapi.DatabaseOperation{OperationID: "op-1", Status: envapi.DatabaseOperationStatusCompleted}, false, ""},
+		{"failed", envapi.DatabaseOperationStatusFailed, &backendError, false, "rollback failed: snapshot quota exceeded"},
+		{"failed without message", envapi.DatabaseOperationStatusFailed, nil, false, "rollback failed: operation failed"},
+		{"completed", envapi.DatabaseOperationStatusCompleted, nil, false, ""},
 		// --no-wait reports only that the request was accepted.
-		{"failed with --no-wait", envapi.DatabaseOperation{OperationID: "op-1", Status: envapi.DatabaseOperationStatusFailed, Error: &backendError}, true, ""},
+		{"failed with --no-wait", envapi.DatabaseOperationStatusFailed, &backendError, true, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			op := tc.op
+			op := envapi.DatabaseOperation{OperationID: "op-1", Status: tc.status, Error: tc.errMsg}
 			// No server: a terminal operation must not be polled.
 			result := runShardOperation(context.Background(), nil, 0, "rollback",
 				func() (*envapi.DatabaseOperation, error) { return &op, nil },
 				tc.noWait, false)
-			if tc.wantErr == "" {
-				if result.Err != nil {
-					t.Fatalf("expected no error, got %v", result.Err)
-				}
-			} else if result.Err == nil || result.Err.Error() != tc.wantErr {
-				t.Fatalf("expected error %q, got %v", tc.wantErr, result.Err)
+			got := ""
+			if result.Err != nil {
+				got = result.Err.Error()
+			}
+			if got != tc.wantErr {
+				t.Fatalf("got error %q, want %q", got, tc.wantErr)
 			}
 			if result.Operation == nil || result.Operation.OperationID != "op-1" {
 				t.Fatalf("expected the operation in the result, got %+v", result.Operation)
@@ -546,8 +547,8 @@ func TestRunShardOperation_TerminalOnInitiate(t *testing.T) {
 	}
 }
 
-// After an answer the server may have acted on, the error tells the user to check
-// for a running operation before trying again. After a 4xx it does not.
+// When the server may have acted on the request, the error tells the user to
+// check for a running operation before trying again. Otherwise it does not.
 func TestRunShardOperation_InitiateFailureSuggestsCheckingOperations(t *testing.T) {
 	target := &envapi.TargetEnvironment{HumanID: "test-env"}
 	cases := []struct {
@@ -555,9 +556,9 @@ func TestRunShardOperation_InitiateFailureSuggestsCheckingOperations(t *testing.
 		err         error
 		wantSuggest bool
 	}{
-		{"504 from proxy", &metahttp.HTTPError{StatusCode: http.StatusGatewayTimeout}, true},
-		{"connection reset", errors.New("read: connection reset by peer"), true},
+		{"504 from proxy", &metahttp.HTTPError{StatusCode: http.StatusGatewayTimeout, MayHaveBeenProcessed: true}, true},
 		{"409 conflict", &metahttp.HTTPError{StatusCode: http.StatusConflict, Message: "cluster is busy"}, false},
+		{"error from elsewhere", errors.New("read: connection reset by peer"), true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

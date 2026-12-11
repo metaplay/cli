@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
@@ -264,5 +265,43 @@ func TestRequestExpecting_AnUnexpectedStatusIsStillLoggedAsAFailure(t *testing.T
 	}
 	if !strings.Contains(logged.String(), `"level":"error"`) {
 		t.Errorf("logged %s, want the unexpected status reported as a failure", logged.String())
+	}
+}
+
+// Request records on its error whether the server may have acted on the request.
+func TestRequest_ReportsWhetherTheServerMayHaveActed(t *testing.T) {
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closedURL := closed.URL
+	closed.Close() // Connections to it are now refused.
+
+	answering := func(status int) string {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+		}))
+		t.Cleanup(server.Close)
+		return server.URL
+	}
+
+	cases := []struct {
+		name    string
+		baseURL string
+		want    bool
+	}{
+		{"connection refused", closedURL, false},
+		{"409", answering(http.StatusConflict), false},
+		{"504", answering(http.StatusGatewayTimeout), true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newTestClient(tc.baseURL)
+			client.Resty.SetRetryWaitTime(time.Millisecond).SetRetryMaxWaitTime(time.Millisecond)
+			_, err := PostJSON[any](client, "/op", map[string]string{})
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if got := MayHaveBeenProcessed(err); got != tc.want {
+				t.Fatalf("MayHaveBeenProcessed(%v) = %v, want %v", err, got, tc.want)
+			}
+		})
 	}
 }

@@ -572,7 +572,9 @@ func TestOperationStartingRequests_AreRetriedAfter429(t *testing.T) {
 	}))
 	defer server.Close()
 
-	op, err := newTestTargetEnvironment(server.URL).RollbackDatabase(&RollbackDatabaseRequest{ShardIndex: 0, TargetTime: time.Now().UTC()})
+	target := newTestTargetEnvironment(server.URL)
+	target.StackApiClient.Resty.SetRetryWaitTime(time.Millisecond).SetRetryMaxWaitTime(time.Millisecond)
+	op, err := target.RollbackDatabase(&RollbackDatabaseRequest{ShardIndex: 0, TargetTime: time.Now().UTC()})
 	if err != nil {
 		t.Fatalf("expected success after retry, got %v", err)
 	}

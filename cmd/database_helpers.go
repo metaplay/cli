@@ -15,9 +15,7 @@ import (
 
 	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/internal/tui"
-	"github.com/metaplay/cli/pkg/auth"
 	"github.com/metaplay/cli/pkg/envapi"
-	"github.com/metaplay/cli/pkg/httputil"
 	"github.com/metaplay/cli/pkg/metahttp"
 	"github.com/metaplay/cli/pkg/metaproj"
 	"github.com/metaplay/cli/pkg/styles"
@@ -52,32 +50,13 @@ func resolveEnvironmentForDatabaseOps(
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	envConfig, tokenSet, err := resolveEnvironment(ctx, project, argEnvironment)
+	tokenValidFor := time.Duration(0)
+	if waitsForOperation {
+		tokenValidFor = databaseOperationTokenValidity
+	}
+	envConfig, tokenSet, err := resolveEnvironmentValidFor(ctx, project, argEnvironment, tokenValidFor)
 	if err != nil {
 		return nil, nil, nil, err
-	}
-	// The StackAPI client keeps the access token it is created with, so a command
-	// that waits for an operation needs a token that outlives the wait. Reload the
-	// session only when the token in hand is too short-lived: the stored session
-	// can be older than it, when saving a refreshed session failed.
-	if waitsForOperation {
-		expiresAt, err := auth.AccessTokenExpiresAt(tokenSet)
-		if err != nil {
-			return nil, nil, nil, clierrors.Wrap(err, "Failed to parse access token expiration")
-		}
-		if time.Until(expiresAt) < databaseOperationTokenValidity {
-			authProvider, err := getAuthProvider(project, envConfig.AuthProvider)
-			if err != nil {
-				return nil, nil, nil, err
-			}
-			refreshed, err := auth.LoadAndRefreshTokenSetValidFor(authProvider, databaseOperationTokenValidity)
-			if err != nil {
-				return nil, nil, nil, err
-			}
-			if refreshed != nil {
-				tokenSet = refreshed
-			}
-		}
 	}
 	targetEnv := envapi.NewTargetEnvironment(tokenSet, envConfig.StackDomain, envConfig.HumanID)
 
@@ -96,9 +75,10 @@ func resolveEnvironmentForDatabaseOps(
 }
 
 // databaseOperationTokenValidity is how long the access token must stay valid
-// when a command starts that may wait for an operation to finish. A shorter-lived
-// token is refreshed first. A wait that outlives the token fails with 401, while
-// the operation itself continues on the server. Snapshot creation and rollback
+// when a command starts that may wait for an operation to finish. The StackAPI
+// client keeps the token it is created with, so a shorter-lived token is refreshed
+// first. A wait that outlives the token fails with 401, while the operation
+// itself continues on the server. Snapshot creation and rollback
 // normally finish well within this time.
 const databaseOperationTokenValidity = 6 * time.Hour
 
@@ -468,7 +448,9 @@ func printCapabilitiesUnsupported(envName string) {
 }
 
 // waitForDatabaseOperation polls the given operation until it reaches a
-// terminal state or the context is cancelled. The caller must provide the
+// terminal state or the context is cancelled. An initialOp that is already
+// terminal, as the response that started an operation can be, is returned
+// without polling. The caller must provide the
 // already-known current state as initialOp — the helper waits one poll
 // interval before fetching again, so there is no redundant round-trip and
 // no duplicate output for callers that have already rendered initialOp.
@@ -571,9 +553,7 @@ func runShardOperation(
 	op, err := initiate()
 	if err != nil {
 		mapped := mapDatabaseHTTPError(err, operationDescription)
-		// After a 5xx or a lost response the server may have started the operation,
-		// so running the command again could start it twice.
-		if cliErr, ok := clierrors.AsCLIError(mapped); ok && requestMayHaveReachedServer(err) {
+		if cliErr, ok := clierrors.AsCLIError(mapped); ok && metahttp.MayHaveBeenProcessed(err) {
 			mapped = cliErr.WithSuggestion(fmt.Sprintf(
 				"The %s may have started anyway. Check with 'metaplay database list-operations %s' before running the command again",
 				operationDescription, target.HumanID))
@@ -590,8 +570,6 @@ func runShardOperation(
 		return shardOperationResult{ShardIndex: shardIndex, Operation: op}
 	}
 
-	// The helper returns op unchanged when it is already terminal: the backend
-	// can report an outcome in the response that initiated the operation.
 	final, err := waitForDatabaseOperation(ctx, target, op,
 		func(u *envapi.DatabaseOperation) {
 			log.Info().Msgf("%s  status: %s", prefix, renderOperationStatusStyled(u.Status))
@@ -609,18 +587,6 @@ func runShardOperation(
 
 	log.Info().Msgf("%s%s %s completed", prefix, styles.RenderSuccess("✓"), operationDescription)
 	return shardOperationResult{ShardIndex: shardIndex, Operation: final}
-}
-
-// requestMayHaveReachedServer reports whether a failed request may still have
-// been acted on: the server answered with a 5xx, or the request failed after the
-// connection was opened (a timeout or a reset). A 4xx answer, or a connection
-// that could not be opened, means the server did not act.
-func requestMayHaveReachedServer(err error) bool {
-	var httpErr *metahttp.HTTPError
-	if errors.As(err, &httpErr) {
-		return httpErr.StatusCode >= http.StatusInternalServerError
-	}
-	return !httputil.IsRequestNotSent(err)
 }
 
 // operationFailedError returns an error naming subject and the backend's error

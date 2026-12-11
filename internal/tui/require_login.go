@@ -7,6 +7,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"time"
 
 	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/pkg/auth"
@@ -15,8 +16,15 @@ import (
 // RequireLoggedIn ensures that the user is logged in. If the user is not logged
 // in, it will prompt the user to log in.
 func RequireLoggedIn(ctx context.Context, authProvider *auth.AuthProviderConfig) (*auth.TokenSet, error) {
+	return RequireLoggedInValidFor(ctx, authProvider, 0)
+}
+
+// RequireLoggedInValidFor is RequireLoggedIn for a caller that holds on to the
+// access token: it is refreshed first if it expires within validFor (see
+// auth.LoadAndRefreshTokenSetValidFor).
+func RequireLoggedInValidFor(ctx context.Context, authProvider *auth.AuthProviderConfig, validFor time.Duration) (*auth.TokenSet, error) {
 	// Check if we're logged in.
-	tokenSet, err := auth.LoadAndRefreshTokenSet(authProvider)
+	tokenSet, err := auth.LoadAndRefreshTokenSetValidFor(authProvider, validFor)
 	if err != nil {
 		return nil, err
 	}
@@ -64,5 +72,5 @@ func RequireLoggedIn(ctx context.Context, authProvider *auth.AuthProviderConfig)
 	}
 
 	// Load the newly established token set.
-	return auth.LoadAndRefreshTokenSet(authProvider)
+	return auth.LoadAndRefreshTokenSetValidFor(authProvider, validFor)
 }
