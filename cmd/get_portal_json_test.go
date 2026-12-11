@@ -1,11 +1,12 @@
 /*
-		* Copyright Metaplay. Licensed under the Apache-2.0 license.
-		*/
+ * Copyright Metaplay. Licensed under the Apache-2.0 license.
+ */
 
 package cmd
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/metaplay/cli/pkg/portalapi"
@@ -36,7 +37,13 @@ func TestSdkVersionList_JSON(t *testing.T) {
 	}
 	// GetSdkVersions canonicalizes before returning the list to the command.
 	portalapi.CanonicalizeSdkVersions(versions)
-	checkCommandJSON(t, sdkVersionList(versions), `[{"id":"b","version":"34.10.0","name":"Latest","description":"First\nSecond",`+
+	items := sdkVersionList(versions)
+	// Unknown fields are discarded during decoding, so JSON alone cannot
+	// detect a return to serializing the Portal response directly.
+	if reflect.TypeOf(items) == reflect.TypeOf(versions) {
+		t.Fatal("SDK version output uses the Portal response type")
+	}
+	checkCommandJSON(t, items, `[{"id":"b","version":"34.10.0","name":"Latest","description":"First\nSecond",`+
 		`"is_public":true,"is_test_asset":true,"release_date":"2025-03-01","release_notes_url":"https://example.com/notes",`+
 		`"storage_path":"sdk/latest.zip","created_at":"2025-02-28T12:00:00Z"},`+
 		`{"id":"a","version":"34.2.0","name":"Earlier","description":null,"is_public":false,"is_test_asset":false,`+
@@ -54,6 +61,9 @@ func TestServerInfo_JSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	info := newServerInfo(&env, &helmReleaseInfo{Name: "game", Revision: 2}, &deploymentImageInfo{ImageTag: "latest"})
+	if reflect.TypeOf(info.PortalInfo) == reflect.TypeOf(&env) {
+		t.Fatal("portal_info uses the Portal response type")
+	}
 	checkCommandJSON(t, info, `{"portal_info":{"id":"env","project_id":"project","name":"Demo","url":"https://example.com",`+
 		`"created_at":"2025-03-01T00:00:00Z","type":"staging","human_id":"demo-stage",`+
 		`"env_domain":"demo.example.com","stack_domain":"stack.example.com","hosting_type":"self-hosted"},`+
