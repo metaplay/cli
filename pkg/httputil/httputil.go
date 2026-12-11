@@ -42,11 +42,48 @@ func isRequestNotSent(err error) bool {
 	return ok && (opErr.Op == "dial" || opErr.Op == "proxyconnect")
 }
 
+// isFromOriginalRequest reports whether a failure belongs to the request that was
+// sent, not to a redirect the client followed. Go follows a 301, 302 or 303 after
+// a POST with a GET, and reports the outcome of the last hop: a dial error or 429
+// there says nothing about whether the server acted on the POST.
+func isFromOriginalRequest(resp *resty.Response, err error) bool {
+	if resp == nil || resp.Request == nil || resp.Request.RawRequest == nil {
+		return false
+	}
+	var failedURL *neturl.URL
+	if err != nil {
+		urlErr, ok := errors.AsType[*neturl.Error](err)
+		if !ok {
+			return false
+		}
+		parsed, parseErr := neturl.Parse(urlErr.URL)
+		if parseErr != nil {
+			return false
+		}
+		failedURL = parsed
+	} else {
+		if resp.RawResponse == nil || resp.RawResponse.Request == nil {
+			return false
+		}
+		failedURL = resp.RawResponse.Request.URL
+	}
+	return withoutUserinfo(failedURL) == withoutUserinfo(resp.Request.RawRequest.URL)
+}
+
+// withoutUserinfo renders u without its user and password, which Go masks in
+// the URL of a url.Error.
+func withoutUserinfo(u *neturl.URL) string {
+	stripped := *u
+	stripped.User = nil
+	return stripped.String()
+}
+
 // isRetryableError is the default retry condition. A request with a safe method
 // (GET, HEAD, OPTIONS) is retried on any transient failure. Any other request may
 // change something on the server, and after a 5xx or a lost response the server
 // may already have done it, so it is retried only when the server cannot have
-// acted: the request was never sent, or the server answered 429.
+// acted: the request was never sent, or the server answered 429. Either must
+// come from the request itself, not from a redirect it was answered with.
 func isRetryableError(resp *resty.Response, err error) bool {
 	if !isTransientError(resp, err) {
 		return false
@@ -56,6 +93,9 @@ func isRetryableError(resp *resty.Response, err error) bool {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 			return true
 		}
+	}
+	if !isFromOriginalRequest(resp, err) {
+		return false
 	}
 	if err != nil {
 		return isRequestNotSent(err)
