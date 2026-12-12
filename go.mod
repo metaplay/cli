@@ -51,7 +51,7 @@ require (
 	k8s.io/client-go v0.37.3
 	k8s.io/kubectl v0.37.3
 	modernc.org/sqlite v1.63.0
-	sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730
+	sigs.k8s.io/json v0.0.0-20260909141634-11ed52e25bc5
 )
 
 require (
