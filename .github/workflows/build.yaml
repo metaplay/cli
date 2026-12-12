@@ -51,6 +51,9 @@ jobs:
             exit 1
           fi
 
+      - name: Verify generated Portal models
+        run: go run ./internal/cliapi -check
+
       - name: Build CLI
         run: go build .
 

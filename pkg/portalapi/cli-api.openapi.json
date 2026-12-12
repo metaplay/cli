@@ -1,0 +1,180 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Metaplay CLI API",
+    "version": "1.0.0"
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/cli/v1/projects/{projectId}/environments": {
+      "get": {
+        "operationId": "listProjectEnvironments",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z]+(-[a-z]+){1,2}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListProjectEnvironmentsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Known error codes include INVALID_REQUEST.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Known error codes include UNAUTHORIZED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Known error codes include AGREEMENT_REQUIRED, FORBIDDEN.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Known error codes include PROJECT_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Known error codes include ACCOUNT_CONFLICT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Known error codes include INTERNAL_ERROR.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Known error codes include SERVICE_UNAVAILABLE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "CliError": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "ListProjectEnvironmentsResponse": {
+        "type": "object",
+        "properties": {
+          "environments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "environmentId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "environmentType": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "hostingType": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "stackDomain": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "environmentId",
+                "name",
+                "environmentType",
+                "hostingType",
+                "stackDomain"
+              ]
+            }
+          }
+        },
+        "required": [
+          "environments"
+        ]
+      }
+    }
+  }
+}
