@@ -16,6 +16,28 @@ Besides building, `make` runs the linter. The individual targets are `make build
 
 You can add the `dist/` directory to your `PATH` to enable running the locally built CLI binary from any directory.
 
+### Regenerate Portal API models
+
+Run these commands from the repository root with Go. The module pins
+`oapi-codegen`, so no separate generator installation is needed.
+
+```sh
+# Import a reviewed JSON snapshot and generate the models
+go run ./internal/cliapi /path/to/cli-api.openapi.json
+
+# Regenerate from the checked-in snapshot
+go run ./internal/cliapi
+
+# Verify the generated file without writing anything, as CI does
+go run ./internal/cliapi -check
+go test ./pkg/portalapi
+```
+
+Import copies the snapshot verbatim to `pkg/portalapi/cli-api.openapi.json`.
+Both generation commands write `pkg/portalapi/models.gen.go`. Review the two
+files together. The generated header includes the snapshot checksum, so
+even changes that leave the Go types unchanged require regeneration.
+
 ### Run Locally
 
 While developing the CLI itself, it's often most convenient to run the CLI without building it. You can run it on a project with the `-p` flag, e.g.:
