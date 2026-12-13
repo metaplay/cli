@@ -19,7 +19,7 @@ import (
 const autoAgreeHelp = "Automatically accept all outstanding personal agreements"
 
 func ensureSdkDownloadContractsAccepted(ctx context.Context, portalClient *portalapi.Client, autoAgree bool) error {
-	return acceptSdkAgreements(ctx, portalClient, autoAgree, tui.DoConfirmQuestionDefaultNo)
+	return acceptSdkAgreements(ctx, portalClient, autoAgree, tui.DoConfirmQuestion)
 }
 
 func acceptSdkAgreements(ctx context.Context, client *portalapi.Client, autoAgree bool, confirm func(context.Context, string) (bool, error)) error {
