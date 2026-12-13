@@ -181,7 +181,7 @@ func (o *initSdkOpts) Run(cmd *cobra.Command) error {
 	}
 
 	// Ensure the SDK version is downloadable.
-	if sdkVersionInfo.StoragePath == nil {
+	if !sdkVersionInfo.Downloadable {
 		return clierrors.Newf("SDK version %s has no downloadable file", sdkVersionInfo.Version)
 	}
 

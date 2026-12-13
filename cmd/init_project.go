@@ -230,7 +230,7 @@ func (o *initProjectOpts) Run(cmd *cobra.Command) error {
 		}
 
 		// The SDK version must be downloadable.
-		if sdkVersionInfo.StoragePath == nil {
+		if !sdkVersionInfo.Downloadable {
 			return fmt.Errorf("latest SDK version does not have a downloadable file")
 		}
 	}

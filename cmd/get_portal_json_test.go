@@ -49,22 +49,25 @@ func checkCommandJSON(t *testing.T, want string, run func() error) {
 }
 
 func TestGetSdkVersionsOpts_RunWithClient_JSON(t *testing.T) {
-	const response = `[
-		{"id":"a","version":"v34.2","name":"Earlier","storage_path":"","extra":"ignore"},
-		{"version":"36","storage_path":null},
-		{"id":"b","version":"34.10","name":"Latest","description":"First\nSecond","is_public":true,
-		"is_test_asset":true,"release_date":"2025-03-01","release_notes_url":"https://example.com/notes",
-		"storage_path":"sdk/latest.zip","created_at":"2025-02-28T12:00:00Z"}
-		]`
-	const want = `[{"id":"b","version":"34.10.0","name":"Latest","description":"First\nSecond",` +
+	const unavailable = `{"versionId":"00000000-0000-0000-0000-000000000000","version":"36","name":"","storagePath":"old.zip",
+ "downloadable":false,"description":null,"isPublic":false,"isTestAsset":false,"releaseDate":null,"releaseNotesUrl":null,"createdAt":""}`
+	const response = `{"versions":[
+ {"versionId":"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa","version":"v34.2","name":"Earlier","storagePath":"","extra":"ignore",
+ "downloadable":true,"description":null,"isPublic":false,"isTestAsset":false,"releaseDate":null,"releaseNotesUrl":null,"createdAt":""},
+ ` + unavailable + `,
+ {"versionId":"bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb","version":"34.10","name":"Latest","description":"First\nSecond","isPublic":true,
+ "isTestAsset":true,"releaseDate":"2025-03-01","releaseNotesUrl":"https://example.com/notes",
+ "storagePath":"sdk/latest.zip","downloadable":true,"createdAt":"2025-02-28T12:00:00Z"}
+ ]}`
+	const want = `[{"id":"bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb","version":"34.10.0","name":"Latest","description":"First\nSecond",` +
 		`"is_public":true,"is_test_asset":true,"release_date":"2025-03-01","release_notes_url":"https://example.com/notes",` +
 		`"storage_path":"sdk/latest.zip","created_at":"2025-02-28T12:00:00Z"},` +
-		`{"id":"a","version":"34.2.0","name":"Earlier","description":null,"is_public":false,"is_test_asset":false,` +
+		`{"id":"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa","version":"34.2.0","name":"Earlier","description":null,"is_public":false,"is_test_asset":false,` +
 		`"release_date":null,"release_notes_url":null,"storage_path":"","created_at":""}]`
 	for _, tc := range []struct{ name, response, want string }{
 		{"downloadable versions", response, want},
-		{"no downloads", `[{"version":"36","storage_path":null}]`, "null"},
-		{"empty", "[]", "null"},
+		{"no downloads", `{"versions":[` + unavailable + `]}`, "null"},
+		{"empty", `{"versions":[]}`, "null"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

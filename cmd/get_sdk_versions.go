@@ -156,10 +156,10 @@ type sdkVersionListItem struct {
 }
 
 func sdkVersionList(allVersions []portalapi.SdkVersionInfo) []sdkVersionListItem {
-	// Filter to only include downloadable versions (those with StoragePath).
+	// Filter to only include downloadable versions.
 	var versions []portalapi.SdkVersionInfo
 	for _, v := range allVersions {
-		if v.StoragePath != nil {
+		if v.Downloadable {
 			versions = append(versions, v)
 		}
 	}

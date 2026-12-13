@@ -5,11 +5,20 @@
 package cmd
 
 import (
+	"archive/zip"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/hashicorp/go-version"
+
+	"github.com/metaplay/cli/internal/tui"
+	"github.com/metaplay/cli/pkg/auth"
+	"github.com/metaplay/cli/pkg/common"
 	"github.com/metaplay/cli/pkg/portalapi"
 )
 
@@ -19,9 +28,10 @@ func makeSdkVersion(ver string) portalapi.SdkVersionInfo {
 	storagePath := "/path/to/sdk"
 	canonical := portalapi.CanonicalizeSdkVersion(ver)
 	return portalapi.SdkVersionInfo{
-		ID:          "sdk-" + canonical,
-		Version:     canonical,
-		StoragePath: &storagePath,
+		ID:           "sdk-" + canonical,
+		Version:      canonical,
+		StoragePath:  &storagePath,
+		Downloadable: true,
 	}
 }
 
@@ -495,6 +505,13 @@ func TestResolveTargetVersion(t *testing.T) {
 		errorContains  string // substring expected in error message
 	}{
 		{
+			name:           "malformed catalog version",
+			toVersion:      "invalid",
+			versions:       makeSdkVersions("invalid"),
+			currentVersion: "34.2",
+			errorContains:  "invalid target version",
+		},
+		{
 			name:           "exact version match",
 			toVersion:      "35.1",
 			versions:       versions,
@@ -576,6 +593,72 @@ func TestResolveTargetVersion(t *testing.T) {
 				} else if result.Version != tc.expected {
 					t.Errorf("resolveTargetVersion() = %s, expected %s", result.Version, tc.expected)
 				}
+			}
+		})
+	}
+}
+
+func TestDownloadInstalledSdkAgreements(t *testing.T) {
+	const versionID = "11111111-1111-4111-8111-111111111111"
+	const agreementID = "22222222-2222-4222-8222-222222222222"
+	const catalog = "GET /api/cli/v1/sdk/versions"
+	const agreements = "GET /api/cli/v1/agreements"
+	const accept = "PUT /api/cli/v1/agreements/" + agreementID
+	const download = catalog + "/" + versionID + "/download"
+	const pending = `{"agreements":[{"agreementId":"` + agreementID + `","name":"Terms","version":"2","url":"https://example.com/terms"}]}`
+
+	defer tui.SetInteractiveMode(tui.IsInteractiveMode())
+	tui.SetInteractiveMode(false)
+	for _, tc := range []struct {
+		name string
+		list string
+		auto bool
+		want []string
+	}{
+		{"no consent", pending, false, []string{catalog, agreements}},
+		{"explicit auto-agree", pending, true, []string{catalog, agreements, accept, download}},
+		{"machine user", `{"agreements":[]}`, false, []string{catalog, agreements, download}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				request := r.Method + " " + r.RequestURI
+				got = append(got, request)
+				switch request {
+				case catalog:
+					_, _ = fmt.Fprint(w, `{"versions":[{"versionId":"`+versionID+`","version":"36","name":"Installed","isPublic":true,"isTestAsset":false,"createdAt":"","description":null,"storagePath":"sdk.zip","releaseNotesUrl":null,"releaseDate":null,"downloadable":true}]}`)
+				case agreements:
+					_, _ = fmt.Fprint(w, tc.list)
+				case accept:
+					_, _ = fmt.Fprint(w, `{"agreementId":"`+agreementID+`"}`)
+				case download:
+					w.Header().Set("Content-Type", "application/zip")
+					if err := zip.NewWriter(w).Close(); err != nil {
+						t.Error(err)
+					}
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			previous := common.PortalBaseURL
+			defer func() { common.PortalBaseURL = previous }()
+			common.PortalBaseURL = server.URL
+			opts := updateSdkOpts{flagAutoAgreeContracts: tc.auto}
+			client := portalapi.NewClient(&auth.TokenSet{AccessToken: "test-token"})
+			path, err := opts.downloadInstalledSdk(t.Context(), client, "36.0.0")
+			server.Close()
+			if path != "" {
+				defer func() { _ = os.Remove(path) }()
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("requests %v, want %v (error %v)", got, tc.want, err)
+			}
+			if tc.want[len(tc.want)-1] == download {
+				if err != nil || path == "" {
+					t.Fatalf("expected archive, got %q, %v", path, err)
+				}
+			} else if err == nil || path != "" {
+				t.Fatalf("expected consent failure, got %q, %v", path, err)
 			}
 		})
 	}

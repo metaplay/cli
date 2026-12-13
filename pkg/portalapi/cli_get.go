@@ -63,7 +63,8 @@ func cliMethodResponseError(method string, status int, endpoint string, body []b
 	apiErr := payload.CliError
 	apiErr.Message = *payload.Message
 	switch apiErr.Code {
-	case "INVALID_REQUEST", "UNAUTHORIZED", "AGREEMENT_REQUIRED", "AGREEMENT_NOT_FOUND", "FORBIDDEN", "PROJECT_NOT_FOUND", "ACCOUNT_CONFLICT", "INTERNAL_ERROR", "SERVICE_UNAVAILABLE":
+	case "INVALID_REQUEST", "UNAUTHORIZED", "AGREEMENT_REQUIRED", "AGREEMENT_NOT_FOUND", "FORBIDDEN", "PROJECT_NOT_FOUND", "ACCOUNT_CONFLICT", "INTERNAL_ERROR", "SERVICE_UNAVAILABLE",
+		"SDK_ARCHIVE_UNAVAILABLE", "SDK_ARCHIVE_NOT_FOUND", "SDK_VERSION_NOT_FOUND":
 		fallback.Message = apiErr.Code
 		return &CLIAPIError{CliError: apiErr, HTTPError: fallback}
 	default:

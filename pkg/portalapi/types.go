@@ -107,6 +107,7 @@ type EnvironmentInfo struct {
 
 // SdkVersionInfo represents information about an SDK version
 type SdkVersionInfo struct {
+	Downloadable    bool    `json:"-"`
 	ID              string  `json:"id"`
 	Version         string  `json:"version"`
 	Name            string  `json:"name"`
