@@ -441,9 +441,6 @@ func chooseOrgAndProject(portalClient *portalapi.Client, projectID string) (*por
 		return foundProject, nil
 	} else {
 		// Otherwise, let the user choose interactively.
-		if len(orgsAndProjects) == 0 {
-			return nil, clierrors.New("No accessible organizations found")
-		}
 		return tui.ChooseOrgAndProject(orgsAndProjects)
 	}
 }
