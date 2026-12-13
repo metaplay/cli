@@ -256,7 +256,8 @@ func (o *initCIOpts) Run(cmd *cobra.Command) error {
 	// was used to select the environment here.
 	for _, env := range environments {
 		if _, err := o.project.Config.FindEnvironmentConfig(env.HumanID); err != nil {
-			return fmt.Errorf("cannot generate CI command for %q: %w", env.HumanID, err)
+			return clierrors.Wrapf(err, "Cannot generate CI command for %q", env.HumanID).
+				WithSuggestion("CI templates require unambiguous human IDs. Choose an environment whose human ID identifies a single stack.")
 		}
 	}
 

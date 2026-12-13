@@ -79,8 +79,8 @@ func (d *environmentDetails) UnmarshalJSON(data []byte) error {
 		Environments []struct {
 			URL         *string `json:"url"`
 			Domain      *string `json:"envDomain"`
-			Project     *string `json:"projectUuid"`
-			Environment *string `json:"environmentUuid"`
+			Project     string  `json:"projectUuid"`
+			Environment string  `json:"environmentUuid"`
 		} `json:"environments"`
 	}
 	if err := json.UnmarshalCaseSensitivePreserveInts(data, &fields); err != nil {
@@ -91,7 +91,10 @@ func (d *environmentDetails) UnmarshalJSON(data []byte) error {
 	}
 	for i, e := range d.Environments {
 		f := fields.Environments[i]
-		if f.URL == nil || f.Domain == nil || f.Project == nil || f.Environment == nil ||
+		if !cliUUIDPattern.MatchString(f.Project) || !cliUUIDPattern.MatchString(f.Environment) {
+			return fmt.Errorf("invalid UUID in environments[%d]", i)
+		}
+		if f.URL == nil || f.Domain == nil ||
 			e.EnvironmentId == "" || e.StackDomain == "" || e.CreatedAt == "" ||
 			e.HostingType == "" || e.EnvironmentType == "" || e.Name == "" {
 			return fmt.Errorf("missing required field in environments[%d]", i)
@@ -117,7 +120,7 @@ func (c *Client) FetchEnvironmentsByHumanID(humanID, stackDomain string) ([]Envi
 	seen := make(map[string]bool)
 	for i, e := range result.Environments {
 		if e.EnvironmentId != humanID || (stackDomain != "" && e.StackDomain != stackDomain) {
-			return nil, fmt.Errorf("Portal returned an environment outside the requested ID or stack")
+			return nil, fmt.Errorf("unexpected environment ID or stack in Portal response")
 		}
 		if seen[e.StackDomain] {
 			return nil, fmt.Errorf("multiple environments match %q on stack %q", humanID, e.StackDomain)

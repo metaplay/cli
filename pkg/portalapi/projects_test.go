@@ -88,3 +88,23 @@ func TestInvalidProjectAndEnvironmentResponses(t *testing.T) {
 		}
 	}
 }
+
+func TestEnvironmentWireUUIDs(t *testing.T) {
+	for _, id := range []string{"11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"} {
+		for _, tc := range []struct {
+			value string
+			valid bool
+		}{
+			{strings.ReplaceAll(id, "-", ""), false},
+			{"11111111-1111-9111-8111-111111111111", false},
+			{"00000000-0000-0000-0000-000000000000", true},
+			{"ffffffff-ffff-ffff-ffff-ffffffffffff", true},
+		} {
+			body := strings.Replace(detailsJSON, id, tc.value, 1)
+			client := environmentClient(t, func(w http.ResponseWriter, r *http.Request) { _, _ = fmt.Fprintf(w, `{"environments":[%s]}`, body) })
+			if _, err := client.FetchEnvironmentsByHumanID("blue-game-dev", ""); (err == nil) != tc.valid {
+				t.Errorf("UUID %q in place of %s: %v", tc.value, id, err)
+			}
+		}
+	}
+}

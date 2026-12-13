@@ -235,7 +235,11 @@ func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project 
 	}
 
 	// Write the updated YAML back to the file
-	if err := os.WriteFile(projectConfigFilePath, []byte(root.String()), 0644); err != nil {
+	updated := []byte(root.String())
+	if err := metaproj.ValidateEnvironmentUpdate(updated); err != nil {
+		return fmt.Errorf("invalid environment update, project file left unchanged: %w", err)
+	}
+	if err := os.WriteFile(projectConfigFilePath, updated, 0644); err != nil {
 		return fmt.Errorf("failed to write updated config: %w", err)
 	}
 

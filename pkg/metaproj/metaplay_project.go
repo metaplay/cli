@@ -495,6 +495,50 @@ func ValidateProjectConfig(projectDir string, config *ProjectConfig) error {
 		}
 	}
 
+	if err := validateEnvironmentSelectors(config); err != nil {
+		return err
+	}
+	for _, envConfig := range config.Environments {
+		envName := envConfig.Name
+		if envConfig.ServerValuesFile != "" {
+			err := ValidateHelmValuesFile(filepath.Join(projectDir, envConfig.ServerValuesFile))
+			if err != nil {
+				return fmt.Errorf("environment '%s' failed to validate 'serverValuesFile': %w", envName, err)
+			}
+		}
+		if envConfig.BotClientValuesFile != "" {
+			err := ValidateHelmValuesFile(filepath.Join(projectDir, envConfig.BotClientValuesFile))
+			if err != nil {
+				return fmt.Errorf("environment '%s' failed to validate 'botclientValuesFile': %w", envName, err)
+			}
+		}
+		// Validate the environment's auth provider if specified
+		if envConfig.AuthProvider != "" {
+			// Check that the specified provider exists in the map
+			if _, exists := config.AuthProviders[envConfig.AuthProvider]; !exists {
+				return fmt.Errorf("environment '%s' specifies auth provider '%s' which is not defined in authProviders", envName, envConfig.AuthProvider)
+			}
+		}
+	}
+
+	return nil
+}
+
+// ValidateEnvironmentUpdate checks the rendered config with the same decoder,
+// defaults and environment rules used when loading a project. Local files and
+// authentication settings have already been checked when opening the project.
+func ValidateEnvironmentUpdate(content []byte) error {
+	var config ProjectConfig
+	if err := yaml.Unmarshal(content, &config); err != nil {
+		return err
+	}
+	if err := ApplyProjectConfigDefaults(&config); err != nil {
+		return err
+	}
+	return validateEnvironmentSelectors(&config)
+}
+
+func validateEnvironmentSelectors(config *ProjectConfig) error {
 	// Validate environments.
 	seenEnvironments := make(map[[2]string]bool)
 	for endNdx, envConfig := range config.Environments {
@@ -518,25 +562,6 @@ func ValidateProjectConfig(projectDir string, config *ProjectConfig) error {
 		}
 		if envConfig.Type == "" {
 			return fmt.Errorf("environment '%s' did not specify required field 'type'", envName)
-		}
-		if envConfig.ServerValuesFile != "" {
-			err := ValidateHelmValuesFile(filepath.Join(projectDir, envConfig.ServerValuesFile))
-			if err != nil {
-				return fmt.Errorf("environment '%s' failed to validate 'serverValuesFile': %w", envName, err)
-			}
-		}
-		if envConfig.BotClientValuesFile != "" {
-			err := ValidateHelmValuesFile(filepath.Join(projectDir, envConfig.BotClientValuesFile))
-			if err != nil {
-				return fmt.Errorf("environment '%s' failed to validate 'botclientValuesFile': %w", envName, err)
-			}
-		}
-		// Validate the environment's auth provider if specified
-		if envConfig.AuthProvider != "" {
-			// Check that the specified provider exists in the map
-			if _, exists := config.AuthProviders[envConfig.AuthProvider]; !exists {
-				return fmt.Errorf("environment '%s' specifies auth provider '%s' which is not defined in authProviders", envName, envConfig.AuthProvider)
-			}
 		}
 	}
 

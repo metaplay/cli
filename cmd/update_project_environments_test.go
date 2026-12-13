@@ -310,3 +310,30 @@ func TestSyncUnresolvedLocalStack(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncRejectsInvalidMergedEnvironments(t *testing.T) {
+	const input = `projectID: blue-game
+environments:
+  - name: Hidden
+    humanId: blue-game-dev
+    stackDomain: hidden.example.com
+    type: development
+    aliases: [preview]
+  - name: Visible
+    humanId: blue-game-dev
+    stackDomain: visible.example.com
+    type: development
+`
+	for _, tc := range []struct{ name, id, display, reason string }{
+		{"rename conflicts with hidden alias", "blue-game-dev", "preview", "conflicts with name"},
+		{"new ID conflicts with hidden alias", "preview", "New", "conflicts with humanId"},
+		{"invalid ID", "invalid id", "New", "invalid 'humanId'"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := updateEnvironmentsInYAML(t, input, []portalapi.EnvironmentInfo{{Name: tc.display, HumanID: tc.id, StackDomain: "visible.example.com", Type: "development", HostingType: "self-hosted"}})
+			if err == nil || !strings.Contains(err.Error(), tc.reason) || got != input {
+				t.Fatalf("expected unchanged file and %q, got %v and %s", tc.reason, err, got)
+			}
+		})
+	}
+}
