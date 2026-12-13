@@ -47,7 +47,11 @@ func (e *CLIAPIError) Error() string { return e.HTTPError.Error() }
 func (e *CLIAPIError) Unwrap() error { return e.HTTPError }
 
 func cliResponseError(status int, endpoint string, body []byte) error {
-	fallback := &metahttp.HTTPError{Method: http.MethodGet, URL: endpoint, StatusCode: status, Body: body}
+	return cliMethodResponseError(http.MethodGet, status, endpoint, body)
+}
+
+func cliMethodResponseError(method string, status int, endpoint string, body []byte) error {
+	fallback := &metahttp.HTTPError{Method: method, URL: endpoint, StatusCode: status, Body: body}
 	// An empty message is valid. Use a pointer to distinguish missing or null.
 	var payload struct {
 		CliError
@@ -59,7 +63,7 @@ func cliResponseError(status int, endpoint string, body []byte) error {
 	apiErr := payload.CliError
 	apiErr.Message = *payload.Message
 	switch apiErr.Code {
-	case "INVALID_REQUEST", "UNAUTHORIZED", "AGREEMENT_REQUIRED", "FORBIDDEN", "PROJECT_NOT_FOUND", "ACCOUNT_CONFLICT", "INTERNAL_ERROR", "SERVICE_UNAVAILABLE":
+	case "INVALID_REQUEST", "UNAUTHORIZED", "AGREEMENT_REQUIRED", "AGREEMENT_NOT_FOUND", "FORBIDDEN", "PROJECT_NOT_FOUND", "ACCOUNT_CONFLICT", "INTERNAL_ERROR", "SERVICE_UNAVAILABLE":
 		fallback.Message = apiErr.Code
 		return &CLIAPIError{CliError: apiErr, HTTPError: fallback}
 	default:

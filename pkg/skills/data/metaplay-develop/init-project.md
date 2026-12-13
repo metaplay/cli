@@ -9,7 +9,7 @@ description: Integrate the Metaplay SDK into an existing Unity project — `meta
 
 Integrates the Metaplay SDK into an existing Unity project. The wizard:
 
-1. Downloads the SDK from the Metaplay portal (requires `metaplay auth login` and accepted T&Cs in the portal).
+1. Downloads the SDK from the Metaplay portal (requires `metaplay auth login` and acceptance of all outstanding personal agreements).
 2. Extracts the SDK to `MetaplaySDK/`.
 3. Scaffolds:
    - `metaplay-project.yaml` (project config)
@@ -35,7 +35,7 @@ metaplay init project --sdk-source=metaplay-sdk-release-34.0.zip
 # Skip the sample scene (cleaner setup for teams that don't want HelloWorld).
 metaplay init project --no-sample
 
-# CI / scripted: auto-accept all prompts.
+# Only with explicit consent to all outstanding personal agreements.
 metaplay init project --auto-agree --yes
 ```
 
@@ -43,7 +43,7 @@ Prerequisites:
 
 - The project ID exists in the Metaplay portal (created via portal UI or `metaplay` portal commands — outside this skill's scope).
 - The user is logged in: `metaplay auth login`.
-- The user has accepted SDK T&Cs in the portal (or pass `--auto-agree`).
+- The user must accept all outstanding personal agreements before downloading the SDK.
 - A Unity project exists in the working directory. If detection fails, pass `--unity-project=<path>` explicitly.
 
 ## Samples and starter projects
@@ -64,7 +64,7 @@ Typical next steps:
 - **Running `init project` on a Metaplay sample or starter project**: use `metaplay init sdk`, see "Samples and starter projects" above.
 - **`init project` on a fresh empty directory**: requires an existing Unity project. Create the Unity project first, then run `init project` from its root (or pass `--unity-project=<path>`).
 - **Not authenticated**: `init project` fails without `metaplay auth login`. The error message tells you.
-- **SDK T&Cs not accepted**: the portal will redirect; pass `--auto-agree` once the user has read them.
+- **Outstanding personal agreements** — Ask the user to review each agreement in the portal. Use `--auto-agree` only with explicit consent to all outstanding personal agreements. `--yes` does not accept agreements.
 
 ## Related
 

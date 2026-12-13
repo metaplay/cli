@@ -26,7 +26,7 @@ import (
 
 type updateSdkOpts struct {
 	flagToVersion                string // Target SDK version (non-interactive mode)
-	flagAutoAgreeContracts       bool   // Automatically agree to contracts
+	flagAutoAgreeContracts       bool   // Automatically accept all outstanding personal agreements.
 	flagYes                      bool   // Skip confirmation prompts
 	flagSkipPatch                bool   // Skip patch file generation
 	flagRestorePrebuiltDashboard bool   // Restore MetaplaySDK/PrebuiltDashboard/ if it was removed
@@ -69,7 +69,7 @@ func init() {
 			# Update to latest in a major version (e.g., latest 35.x)
 			metaplay update sdk --to-version=35
 
-			# Non-interactive update for CI/automation
+			# Update non-interactively and accept all outstanding personal agreements
 			metaplay update sdk --to-version=35 --auto-agree --yes
 
 			# Skip patch file generation (when handling SDK modifications yourself)
@@ -79,7 +79,7 @@ func init() {
 
 	flags := cmd.Flags()
 	flags.StringVar(&o.flagToVersion, "to-version", "", "Target SDK version to update to (required in non-interactive mode)")
-	flags.BoolVar(&o.flagAutoAgreeContracts, "auto-agree", false, "Automatically agree to privacy policy and terms & conditions")
+	flags.BoolVar(&o.flagAutoAgreeContracts, "auto-agree", false, autoAgreeHelp)
 	flags.BoolVar(&o.flagYes, "yes", false, "Skip confirmation prompts")
 	flags.BoolVar(&o.flagSkipPatch, "skip-patch", false, "Skip patch file generation for SDK modifications")
 	flags.BoolVar(&o.flagRestorePrebuiltDashboard, "restore-prebuilt-dashboard", false, "Restore MetaplaySDK/PrebuiltDashboard/ if it was removed")

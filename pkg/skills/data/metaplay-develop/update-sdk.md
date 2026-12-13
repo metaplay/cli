@@ -49,7 +49,7 @@ The SDK directory is wiped and reinstalled in Phase 2. Without a clean source-co
 metaplay update sdk --to-version=<target_major>.<target_minor> --yes
 ```
 
-- If the CLI surfaces a privacy-policy or terms-and-conditions prompt/error, the user hasn't accepted the contracts yet. Show the URLs to the user, `AskUserQuestion` whether they accept, and only after explicit consent re-run with `--auto-agree` added.
+- If the CLI reports outstanding personal agreements, ask the user to review each agreement in the portal. Use `--auto-agree` only with explicit consent to all outstanding personal agreements. `--yes` does not accept agreements.
 
 The command replaces the SDK directory in place. If local modifications were detected, it also writes `metaplay-sdk-modifications.patch` next to the project root — it does **not** apply the patch.
 

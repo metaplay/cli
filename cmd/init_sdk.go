@@ -23,7 +23,7 @@ import (
 type initSdkOpts struct {
 	flagSdkVersion         string // Metaplay SDK version (e.g., "34.0") or version name.
 	flagSdkDirectory       string // Path of the MetaplaySDK directory. Defaults to sdkRootDir in metaplay-project.yaml.
-	flagAutoAgreeContracts bool   // Automatically agree to the terms & conditions.
+	flagAutoAgreeContracts bool   // Automatically accept all outstanding personal agreements.
 	flagOverwrite          bool   // Remove existing MetaplaySDK/ directory before extracting.
 }
 
@@ -46,8 +46,8 @@ func init() {
 
 			To change the SDK version of a project that already has one, use 'metaplay update sdk'.
 
-			You must be logged in to the Metaplay portal (use 'metaplay auth login') and have agreed to the privacy policy
-			and terms & conditions in the portal (https://portal.metaplay.dev).
+			Log in with 'metaplay auth login' and accept all outstanding personal agreements
+			before downloading the SDK.
 		`),
 		Example: renderExample(`
 			# Download SDK v34.0 into the current project (creates ./MetaplaySDK/)
@@ -61,7 +61,7 @@ func init() {
 	flags := cmd.Flags()
 	flags.StringVar(&o.flagSdkVersion, "sdk-version", "", "Metaplay SDK version to download")
 	flags.StringVar(&o.flagSdkDirectory, "sdk-directory", "", "Path of the MetaplaySDK directory to create")
-	flags.BoolVar(&o.flagAutoAgreeContracts, "auto-agree", false, "Automatically agree to the privacy policy and terms and conditions")
+	flags.BoolVar(&o.flagAutoAgreeContracts, "auto-agree", false, autoAgreeHelp)
 	flags.BoolVar(&o.flagOverwrite, "overwrite", false, "Remove existing MetaplaySDK/ directory and replace with new contents")
 
 	initCmd.AddCommand(cmd)
@@ -135,7 +135,7 @@ func (o *initSdkOpts) Run(cmd *cobra.Command) error {
 		return err
 	}
 
-	// Agree to contracts if needed (required for SDK download)
+	// Check for outstanding personal agreements before downloading the SDK.
 	portalClient := portalapi.NewClient(tokenSet)
 	if err := ensureSdkDownloadContractsAccepted(cmd.Context(), portalClient, o.flagAutoAgreeContracts); err != nil {
 		return err
