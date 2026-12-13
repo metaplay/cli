@@ -246,7 +246,7 @@ func (o *initProjectOpts) Run(cmd *cobra.Command) error {
 	}
 
 	// Fetch all project's environments (for populating the metaplay-config.yaml).
-	environments, err := portalClient.FetchProjectEnvironments(targetProject.UUID)
+	environments, err := portalClient.FetchProjectEnvironments(targetProject.HumanID)
 	if err != nil {
 		return err
 	}

@@ -5,140 +5,36 @@
 package cmd
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/goccy/go-yaml"
-	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/parser"
+
+	"github.com/metaplay/cli/pkg/auth"
+	"github.com/metaplay/cli/pkg/common"
 	"github.com/metaplay/cli/pkg/metaproj"
 	"github.com/metaplay/cli/pkg/portalapi"
 )
 
-// updateEnvironmentsInYAML is a testable helper that performs the YAML AST manipulation
-// for updating environments. It takes the input YAML content and new environments,
-// and returns the updated YAML content.
-func updateEnvironmentsInYAML(inputYAML string, newPortalEnvironments []portalapi.EnvironmentInfo, existingEnvConfigs []metaproj.ProjectEnvironmentConfig) (string, error) {
-	root, err := parser.ParseBytes([]byte(inputYAML), parser.ParseComments)
-	if err != nil {
-		return "", err
+func updateEnvironmentsInYAML(t *testing.T, input string, envs []portalapi.EnvironmentInfo) (string, error) {
+	t.Helper()
+	project := &metaproj.MetaplayProject{RelativeDir: t.TempDir()}
+	path := filepath.Join(project.RelativeDir, metaproj.ConfigFileName)
+	if err := os.WriteFile(path, []byte(input), 0600); err != nil {
+		t.Fatal(err)
 	}
-
-	// Find the 'environments' node
-	envsPath, err := yaml.PathString("$.environments")
-	if err != nil {
-		return "", err
+	err := (&updateProjectEnvironmentsOpts{}).updateProjectConfigEnvironments(project, envs)
+	got, readErr := os.ReadFile(path)
+	if readErr != nil {
+		t.Fatal(readErr)
 	}
-
-	// Get the environments node
-	envsNode, err := envsPath.FilterFile(root)
-	if err != nil {
-		return "", err
-	}
-
-	// Handle the case where environments exists but is null/empty.
-	// Only convert null to a sequence if there are environments to add - otherwise keep as null.
-	if _, isNull := envsNode.(*ast.NullNode); isNull {
-		if len(newPortalEnvironments) == 0 {
-			// No environments to add, keep the null node as-is to avoid outputting "environments: []"
-			return root.String(), nil
-		}
-
-		if err := envsPath.ReplaceWithReader(root, strings.NewReader("[]")); err != nil {
-			return "", err
-		}
-		envsNode, err = envsPath.FilterFile(root)
-		if err != nil {
-			return "", err
-		}
-		if seqNode, ok := envsNode.(*ast.SequenceNode); ok {
-			seqNode.IsFlowStyle = false
-			if seqNode.Start != nil {
-				seqNode.Start.Position.Column = 3
-				seqNode.Start.Position.IndentNum = 2
-			}
-		}
-	}
-
-	// Cast to sequence node
-	envsSeqNode, ok := envsNode.(*ast.SequenceNode)
-	if !ok {
-		return "", nil
-	}
-
-	// Ensure block-style output (not flow-style like []) when there are environments to add.
-	// This handles the case where the YAML file already has "environments: []".
-	// Also fix indentation when converting from flow-style to block-style.
-	if len(newPortalEnvironments) > 0 {
-		envsSeqNode.IsFlowStyle = false
-		// Reset the Start token position to fix indentation (2 spaces indent)
-		if envsSeqNode.Start != nil {
-			envsSeqNode.Start.Position.Column = 3
-			envsSeqNode.Start.Position.IndentNum = 2
-		}
-	}
-
-	// Handle all environments from the portal
-	for _, portalEnv := range newPortalEnvironments {
-		// Find the index of the environment with matching humanId
-		foundIndex := -1
-		for i, envNode := range envsSeqNode.Values {
-			mapNode, ok := envNode.(*ast.MappingNode)
-			if !ok {
-				continue
-			}
-			for _, value := range mapNode.Values {
-				if value.Key.GetToken().Value == "humanId" && value.Value.GetToken().Value == portalEnv.HumanID {
-					foundIndex = i
-					break
-				}
-			}
-			if foundIndex != -1 {
-				break
-			}
-		}
-
-		// Initialize new project environment config
-		newEnvConfig := metaproj.ProjectEnvironmentConfig{
-			Name:        portalEnv.Name,
-			HostingType: portalEnv.HostingType,
-			HumanID:     portalEnv.HumanID,
-			StackDomain: portalEnv.StackDomain,
-			Type:        portalEnv.Type,
-		}
-
-		// If updating an existing environment, copy non-portal fields
-		if foundIndex != -1 {
-			for _, oldConfig := range existingEnvConfigs {
-				if oldConfig.HumanID == portalEnv.HumanID {
-					newEnvConfig.ServerValuesFile = oldConfig.ServerValuesFile
-					newEnvConfig.BotClientValuesFile = oldConfig.BotClientValuesFile
-					break
-				}
-			}
-		}
-
-		// Convert environment info to YAML
-		envYAML, err := yaml.Marshal(newEnvConfig)
-		if err != nil {
-			return "", err
-		}
-
-		// Parse environment YAML to AST
-		envAST, err := parser.ParseBytes(envYAML, parser.ParseComments)
-		if err != nil {
-			return "", err
-		}
-
-		// Update an existing node or append a new node
-		if foundIndex == -1 {
-			envsSeqNode.Values = append(envsSeqNode.Values, envAST.Docs[0].Body)
-		} else {
-			envsSeqNode.Values[foundIndex] = envAST.Docs[0].Body
-		}
-	}
-
-	return root.String(), nil
+	return string(got), err
 }
 
 func TestUpdateEnvironments(t *testing.T) {
@@ -290,7 +186,7 @@ environments:
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			result, err := updateEnvironmentsInYAML(tc.input, tc.envs, nil)
+			result, err := updateEnvironmentsInYAML(t, tc.input, tc.envs)
 			if err != nil {
 				t.Fatalf("updateEnvironmentsInYAML failed: %v", err)
 			}
@@ -299,5 +195,118 @@ environments:
 				t.Errorf("Output mismatch.\nExpected:\n%s\nGot:\n%s", tc.expected, result)
 			}
 		})
+	}
+}
+
+func TestSyncProjectEnvironments(t *testing.T) {
+	const input = `# Local project
+projectID: blue-game
+environments:
+  - name: Hidden
+    humanId: blue-game-dev
+    stackDomain: hidden.example.com
+    type: development
+    aliases: [hidden]
+  - name: Old # retain name comment
+    humanId: blue-game-dev
+    type: staging
+    stackDomain: a.example.com
+    aliases: [mine] # retain alias
+    serverValuesFile: server.yaml
+    botclientValuesFile: bot.yaml
+    authProvider: custom
+  - name: Local
+    humanId: local-only
+    type: development
+    stackDomain: local.example.com
+`
+	const env = `{"environmentId":"blue-game-dev","name":"Updated","environmentType":"development","stackDomain":"a.example.com","hostingType":"self-hosted"}`
+	other := strings.Replace(env, "a.example.com", "b.example.com", 1)
+	for _, tc := range []struct {
+		name, body string
+		status     int
+		wantErr    bool
+	}{
+		{"restricted", `{"environments":[` + env + "," + other + `]}`, 200, false},
+		{"empty", `{"environments":[]}`, 200, false},
+		{"duplicate", `{"environments":[` + env + "," + env + `]}`, 200, true},
+		{"invisible", `{"code":"PROJECT_NOT_FOUND","message":"hidden"}`, 404, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if r.Method != "GET" || r.RequestURI != "/api/cli/v1/projects/blue-game/environments" {
+					t.Errorf("unexpected request %s %s", r.Method, r.RequestURI)
+				}
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			previous := common.PortalBaseURL
+			common.PortalBaseURL = server.URL
+			defer func() { common.PortalBaseURL = previous }()
+			project := &metaproj.MetaplayProject{RelativeDir: t.TempDir(), Config: metaproj.ProjectConfig{ProjectHumanID: "blue-game"}}
+			path := filepath.Join(project.RelativeDir, metaproj.ConfigFileName)
+			if err := os.WriteFile(path, []byte(input), 0600); err != nil {
+				t.Fatal(err)
+			}
+			err := (&updateProjectEnvironmentsOpts{}).syncProjectEnvironments(project, portalapi.NewClient(&auth.TokenSet{AccessToken: "test-token"}))
+			if (err != nil) != tc.wantErr || calls.Load() != 1 {
+				t.Fatalf("calls=%d, error=%v", calls.Load(), err)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.name != "restricted" {
+				if string(got) != input {
+					t.Errorf("unexpected write:\n%s", got)
+				}
+				return
+			}
+			for _, comment := range []string{"# Local project", "# retain name comment", "# retain alias"} {
+				if !strings.Contains(string(got), comment) {
+					t.Errorf("missing %s:\n%s", comment, got)
+				}
+			}
+			var config metaproj.ProjectConfig
+			if err := yaml.Unmarshal(got, &config); err != nil || len(config.Environments) != 4 {
+				t.Fatalf("invalid result %v:\n%s", err, got)
+			}
+			hidden, updated, local, added := config.Environments[0], config.Environments[1], config.Environments[2], config.Environments[3]
+			if hidden.Name != "Hidden" || hidden.StackDomain != "hidden.example.com" || local.Name != "Local" || added.StackDomain != "b.example.com" || len(added.Aliases) != 0 || updated.Name != "Updated" || updated.Type != "development" || updated.HostingType != "self-hosted" || updated.ServerValuesFile != "server.yaml" || updated.BotClientValuesFile != "bot.yaml" || updated.AuthProvider != "custom" || strings.Join(updated.Aliases, ",") != "mine" {
+				t.Fatalf("bad merge:\n%s", got)
+			}
+			if _, err := config.FindEnvironmentConfig("blue-game-dev"); err == nil {
+				t.Error("resolved ambiguous ID")
+			}
+			if e, err := config.FindEnvironmentConfig("mine"); err != nil || e.StackDomain != "a.example.com" {
+				t.Errorf("wrong target %+v %v", e, err)
+			}
+		})
+	}
+}
+
+func TestSyncUnresolvedLocalStack(t *testing.T) {
+	for _, input := range []string{
+		`environments:
+  - name: Unresolved
+    humanId: blue-game-dev
+    type: development
+`,
+		`environments:
+  - name: One
+    humanId: blue-game-dev
+    stackDomain: a.example.com
+  - name: Two
+    humanId: blue-game-dev
+    stackDomain: a.example.com
+`,
+	} {
+		got, err := updateEnvironmentsInYAML(t, input, []portalapi.EnvironmentInfo{{Name: "Visible", HumanID: "blue-game-dev", StackDomain: "a.example.com", Type: "production", HostingType: "self-hosted"}})
+		if err == nil || got != input {
+			t.Errorf("expected no changes and error, got %v and %s", err, got)
+		}
 	}
 }

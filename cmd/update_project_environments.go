@@ -76,19 +76,11 @@ func (o *updateProjectEnvironmentsOpts) Run(cmd *cobra.Command) error {
 	log.Info().Msg(styles.RenderTitle("Update Environments from Portal"))
 	log.Info().Msg("")
 
-	// Fetch project information from the portal.
-	portalClient := portalapi.NewClient(tokenSet)
-	projectInfo, err := portalClient.FetchProjectInfo(project.Config.ProjectHumanID)
-	if err != nil {
-		return fmt.Errorf("failed to fetch project information from the portal: %w", err)
-	}
-	log.Debug().Msgf("Found project from portal: %+v", projectInfo)
+	return o.syncProjectEnvironments(project, portalapi.NewClient(tokenSet))
+}
 
-	// Fetch project environments from the portal.
-	// \todo This returns the environments that the user has privileges for -- this can lead
-	//       some strange behavior in updating the projects as we don't have a way to distinguish
-	//       between removed and unaccessible environment.
-	projectEnvironments, err := portalClient.FetchProjectEnvironments(projectInfo.UUID)
+func (o *updateProjectEnvironmentsOpts) syncProjectEnvironments(project *metaproj.MetaplayProject, portalClient *portalapi.Client) error {
+	projectEnvironments, err := portalClient.FetchProjectEnvironments(project.Config.ProjectHumanID)
 	if err != nil {
 		return fmt.Errorf("failed to fetch project environments from the portal: %w", err)
 	}
@@ -109,6 +101,12 @@ func (o *updateProjectEnvironmentsOpts) Run(cmd *cobra.Command) error {
 // Use goccy/go-yaml for minimally editing the file, i.e., to retain ordering, comments,
 // and whitespace in the untouched parts of the file.
 func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project *metaproj.MetaplayProject, newPortalEnvironments []portalapi.EnvironmentInfo) error {
+	// The Portal only returns visible environments. Absence says nothing
+	// about whether a local entry is still in use.
+	if len(newPortalEnvironments) == 0 {
+		log.Info().Msg("No visible environments. Project config left unchanged.")
+		return nil
+	}
 	// Load the existing YAML file
 	projectConfigFilePath := filepath.Join(project.RelativeDir, metaproj.ConfigFileName)
 	configFileBytes, err := os.ReadFile(projectConfigFilePath)
@@ -118,7 +116,7 @@ func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project 
 
 	root, err := parser.ParseBytes(configFileBytes, parser.ParseComments)
 	if err != nil {
-		panic(err)
+		return fmt.Errorf("parse project config: %w", err)
 	}
 
 	// Find the 'environments' node -- should be an array but can also be null
@@ -135,16 +133,7 @@ func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project 
 
 	// Handle the case where environments exists but is null/empty (e.g., "environments:" with no value).
 	// This happens with projects that have no environments in them.
-	// Only convert null to a sequence if there are environments to add - otherwise keep as null.
 	if _, isNull := envsNode.(*ast.NullNode); isNull {
-		if len(newPortalEnvironments) == 0 {
-			// No environments to add, keep the null node as-is to avoid outputting "environments: []"
-			log.Info().Msgf("%s No environments found for this project in the portal.", styles.RenderMuted("i"))
-			log.Info().Msg("")
-			log.Info().Msgf("%s Updated environments in %s", styles.RenderSuccess("✓"), styles.RenderTechnical("metaplay-project.yaml"))
-			return nil
-		}
-
 		// Replace the null node with an empty sequence
 		if err := envsPath.ReplaceWithReader(root, strings.NewReader("[]")); err != nil {
 			return fmt.Errorf("failed to replace null 'environments' with empty sequence: %w", err)
@@ -153,15 +142,6 @@ func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project 
 		envsNode, err = envsPath.FilterFile(root)
 		if err != nil {
 			return fmt.Errorf("failed to find node 'environments' after replacement: %w", err)
-		}
-		// Ensure block-style output (not flow-style like [a, b, c]) and reset indentation
-		if seqNode, ok := envsNode.(*ast.SequenceNode); ok {
-			seqNode.IsFlowStyle = false
-			// Reset the Start token position to fix indentation (2 spaces indent)
-			if seqNode.Start != nil {
-				seqNode.Start.Position.Column = 3
-				seqNode.Start.Position.IndentNum = 2
-			}
 		}
 	}
 
@@ -174,7 +154,7 @@ func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project 
 	// Ensure block-style output (not flow-style like []) when there are environments to add.
 	// This handles the case where the YAML file already has "environments: []".
 	// Also fix indentation when converting from flow-style to block-style.
-	if len(newPortalEnvironments) > 0 {
+	if envsSeqNode.IsFlowStyle {
 		envsSeqNode.IsFlowStyle = false
 		// Reset the Start token position to fix indentation (2 spaces indent)
 		if envsSeqNode.Start != nil {
@@ -183,31 +163,28 @@ func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project 
 		}
 	}
 
-	// Print a note if no environments exist in the portal.
-	if len(newPortalEnvironments) == 0 {
-		log.Info().Msgf("%s No environments found for this project in the portal.", styles.RenderMuted("i"))
+	type key struct{ id, stack string }
+	local := make(map[key]*ast.MappingNode)
+	for i, node := range envsSeqNode.Values {
+		mapping, ok := node.(*ast.MappingNode)
+		if !ok {
+			return fmt.Errorf("invalid environment at index %d", i)
+		}
+		var env metaproj.ProjectEnvironmentConfig
+		if err := yaml.NodeToValue(mapping, &env); err != nil {
+			return fmt.Errorf("read environment at index %d: %w", i, err)
+		}
+		k := key{env.HumanID, env.StackDomain}
+		if k.id == "" || k.stack == "" {
+			return fmt.Errorf("environment at index %d requires humanId and stackDomain", i)
+		}
+		if local[k] != nil {
+			return fmt.Errorf("multiple local environments match %q on stack %q", k.id, k.stack)
+		}
+		local[k] = mapping
 	}
 
-	// Handle all environments from the portal.
 	for _, portalEnv := range newPortalEnvironments {
-		// Find the index of the environment with matching humanId
-		foundIndex := -1
-		for i, envNode := range envsSeqNode.Values {
-			mapNode, ok := envNode.(*ast.MappingNode)
-			if !ok {
-				continue
-			}
-			for _, value := range mapNode.Values {
-				if value.Key.GetToken().Value == "humanId" && value.Value.GetToken().Value == portalEnv.HumanID {
-					foundIndex = i
-					break
-				}
-			}
-			if foundIndex != -1 {
-				break
-			}
-		}
-
 		// Initialize new project environment config (with fresh information from portal).
 		newEnvConfig := metaproj.ProjectEnvironmentConfig{
 			Name:        portalEnv.Name,
@@ -215,17 +192,6 @@ func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project 
 			HumanID:     portalEnv.HumanID,
 			StackDomain: portalEnv.StackDomain,
 			Type:        portalEnv.Type,
-		}
-
-		// If updating an existing environment, copy the fields from the original entry
-		// that are not owned/known by the portal.
-		if foundIndex != -1 {
-			oldConfig, err := project.Config.GetEnvironmentByHumanID(portalEnv.HumanID)
-			if err != nil {
-				return err
-			}
-			newEnvConfig.ServerValuesFile = oldConfig.ServerValuesFile
-			newEnvConfig.BotClientValuesFile = oldConfig.BotClientValuesFile
 		}
 
 		// Convert environment info to YAML.
@@ -240,28 +206,32 @@ func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project 
 			return fmt.Errorf("failed to parse environment info to AST: %w", err)
 		}
 
-		// Update an existing node or append a new node to the end.
-		if foundIndex == -1 {
-			log.Info().Msgf("%s Add new environment %s", styles.RenderSuccess("+"), styles.RenderTechnical(portalEnv.HumanID))
-			envsSeqNode.Values = append(envsSeqNode.Values, envAST.Docs[0].Body)
-		} else {
-			log.Info().Msgf("%s Update existing environment %s", styles.RenderSuccess("*"), styles.RenderTechnical(portalEnv.HumanID))
-			envsSeqNode.Values[foundIndex] = envAST.Docs[0].Body
+		fresh := envAST.Docs[0].Body.(*ast.MappingNode)
+		existing := local[key{portalEnv.HumanID, portalEnv.StackDomain}]
+		if existing == nil {
+			envsSeqNode.Values = append(envsSeqNode.Values, fresh)
+			log.Info().Msgf("%s Add environment %s on %s", styles.RenderSuccess("+"), portalEnv.HumanID, portalEnv.StackDomain)
+			continue
 		}
-	}
 
-	// Find any deleted environments. Only show a message if there are any.
-	for _, envConfig := range project.Config.Environments {
-		found := false
-		for _, newEnv := range newPortalEnvironments {
-			if newEnv.HumanID == envConfig.HumanID {
-				found = true
-				break
+		// Keep local keys and comments, including comments on changed scalars.
+		fields := make(map[string]*ast.MappingValueNode)
+		for _, old := range existing.Values {
+			fields[old.Key.GetToken().Value] = old
+		}
+		fresh.AddColumn(existing.Values[0].Key.GetToken().Position.Column - fresh.Values[0].Key.GetToken().Position.Column)
+		for _, field := range fresh.Values {
+			old := fields[field.Key.GetToken().Value]
+			if old == nil {
+				existing.Values = append(existing.Values, field)
+			} else if old.Value.GetToken().Value != field.Value.GetToken().Value {
+				if err := field.Value.SetComment(old.Value.GetComment()); err != nil {
+					return err
+				}
+				old.Value = field.Value
 			}
 		}
-		if !found {
-			log.Info().Msgf("%s Environment %s does not exist in portal; remove manually from metaplay-project.yaml if not needed", styles.RenderError("-"), styles.RenderTechnical(envConfig.HumanID))
-		}
+		log.Info().Msgf("%s Update environment %s on %s", styles.RenderSuccess("*"), portalEnv.HumanID, portalEnv.StackDomain)
 	}
 
 	// Write the updated YAML back to the file

@@ -1,0 +1,90 @@
+/*
+ * Copyright Metaplay. Licensed under the Apache-2.0 license.
+ */
+
+package portalapi
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+const projectListJSON = `{"organizations":[{"name":"Games","role":"admin","projects":[{"projectId":"blue-game","name":"Blue","tier":"pre-launch","projectID":"ignore"}]},{"name":"Empty","role":"member","projects":[]}],"extra":true}`
+
+const detailsJSON = `{"environmentId":"blue-game-dev","name":"Dev","environmentUuid":"11111111-1111-4111-8111-111111111111","projectUuid":"22222222-2222-4222-8222-222222222222","environmentType":"development","hostingType":"self-hosted","createdAt":"2025-03-01","envDomain":"","url":"","stackDomain":"a.example.com","extra":true}`
+
+func TestFetchUserOrgsAndProjects(t *testing.T) {
+	for _, tc := range []struct {
+		body  string
+		count int
+	}{{projectListJSON, 2}, {`{"organizations":[]}`, 0}} {
+		c := environmentClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != "GET" || r.RequestURI != "/api/cli/v1/projects" || r.Header.Get("Authorization") != "Bearer test-token" {
+				t.Errorf("unexpected request %s %s", r.Method, r.RequestURI)
+			}
+			_, _ = io.WriteString(w, tc.body)
+		})
+		orgs, err := c.FetchUserOrgsAndProjects()
+		if err != nil || len(orgs) != tc.count || orgs == nil {
+			t.Fatalf("got %+v, %v", orgs, err)
+		}
+		if tc.count > 0 && (orgs[0].Name != "Games" || orgs[0].Role != "admin" || len(orgs[0].Projects) != 1 || orgs[0].Projects[0] != (ProjectInfo{HumanID: "blue-game", Name: "Blue", Type: ProjectTierPreLaunch}) || len(orgs[1].Projects) != 0) {
+			t.Fatalf("got %+v", orgs)
+		}
+	}
+}
+
+func TestFetchEnvironmentInfoByHumanID(t *testing.T) {
+	other := strings.Replace(detailsJSON, "a.example.com", "b.example.com", 1)
+	c := environmentClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Error("expected authenticated GET")
+		}
+		switch r.RequestURI {
+		case "/api/cli/v1/environments?environmentId=blue-game-dev":
+			_, _ = fmt.Fprintf(w, `{"environments":[%s,%s]}`, detailsJSON, other)
+		case "/api/cli/v1/environments?environmentId=blue-game-dev&stackDomain=b.example.com":
+			_, _ = fmt.Fprintf(w, `{"environments":[%s]}`, other)
+		case "/api/cli/v1/environments?environmentId=missing%26id":
+			_, _ = io.WriteString(w, `{"environments":[]}`)
+		default:
+			t.Errorf("unexpected request %s", r.RequestURI)
+		}
+	})
+	if matches, err := c.FetchEnvironmentsByHumanID("blue-game-dev", ""); err != nil || len(matches) != 2 {
+		t.Fatalf("matches %+v, %v", matches, err)
+	}
+	if _, err := c.FetchEnvironmentInfoByHumanID("blue-game-dev", ""); err == nil || !strings.Contains(err.Error(), "Multiple") {
+		t.Fatalf("expected ambiguity, got %v", err)
+	}
+	if _, err := c.FetchEnvironmentInfoByHumanID("missing&id", ""); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("expected missing environment, got %v", err)
+	}
+	env, err := c.FetchEnvironmentInfoByHumanID("blue-game-dev", "b.example.com")
+	if err != nil || env.StackDomain != "b.example.com" || env.UID != "11111111-1111-4111-8111-111111111111" || env.ProjectUID != "22222222-2222-4222-8222-222222222222" || env.Type != EnvironmentTypeDevelopment || env.HostingType != HostingTypeSelfHosted || env.CreatedAt != "2025-03-01" {
+		t.Fatalf("got %+v, %v", env, err)
+	}
+}
+
+func TestInvalidProjectAndEnvironmentResponses(t *testing.T) {
+	for _, field := range []string{"organizations", "name", "role", "projects", "projectId", "tier"} {
+		body := strings.Replace(projectListJSON, field, strings.ToUpper(field), 1)
+		c := environmentClient(t, func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, body) })
+		if _, err := c.FetchUserOrgsAndProjects(); err == nil {
+			t.Errorf("accepted missing %s", field)
+		}
+	}
+	invalid := []string{`{"environments":null}`, `{"environments":[` + detailsJSON + "," + detailsJSON + `]}`, strings.Replace(`{"environments":[`+detailsJSON+`]}`, "a.example.com", "b.example.com", 1)}
+	for _, field := range []string{"environments", "environmentId", "environmentUuid", "projectUuid", "name", "url", "createdAt", "environmentType", "envDomain", "stackDomain", "hostingType"} {
+		invalid = append(invalid, strings.Replace(`{"environments":[`+detailsJSON+`]}`, field, strings.ToUpper(field), 1))
+	}
+	for _, body := range invalid {
+		c := environmentClient(t, func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, body) })
+		if _, err := c.FetchEnvironmentsByHumanID("blue-game-dev", "a.example.com"); err == nil {
+			t.Errorf("accepted %s", body)
+		}
+	}
+}

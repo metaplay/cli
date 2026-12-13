@@ -240,7 +240,7 @@ func (o *initCIOpts) Run(cmd *cobra.Command) error {
 			"Select Target Environments",
 			o.project.Config.Environments,
 			func(env *metaproj.ProjectEnvironmentConfig) (string, string) {
-				return env.Name, fmt.Sprintf("[%s]", env.HumanID)
+				return env.Name, fmt.Sprintf("[%s on %s]", env.HumanID, env.StackDomain)
 			},
 		)
 		if err != nil {
@@ -248,7 +248,15 @@ func (o *initCIOpts) Run(cmd *cobra.Command) error {
 		}
 		environments = selected
 		for _, env := range environments {
-			log.Info().Msgf(" %s %s %s", styles.RenderSuccess("✓"), env.Name, styles.RenderMuted(fmt.Sprintf("[%s]", env.HumanID)))
+			log.Info().Msgf(" %s %s %s", styles.RenderSuccess("✓"), env.Name, styles.RenderMuted(fmt.Sprintf("[%s on %s]", env.HumanID, env.StackDomain)))
+		}
+	}
+
+	// Generated commands target the human ID, even if a unique alias
+	// was used to select the environment here.
+	for _, env := range environments {
+		if _, err := o.project.Config.FindEnvironmentConfig(env.HumanID); err != nil {
+			return fmt.Errorf("cannot generate CI command for %q: %w", env.HumanID, err)
 		}
 	}
 

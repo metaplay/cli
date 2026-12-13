@@ -5,11 +5,19 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"reflect"
 	"testing"
 
+	"github.com/spf13/cobra"
+
+	"github.com/metaplay/cli/pkg/auth"
+	"github.com/metaplay/cli/pkg/common"
 	"github.com/metaplay/cli/pkg/portalapi"
 )
 
@@ -154,5 +162,38 @@ func TestRenderTextTable_AlignsNonASCII(t *testing.T) {
 	}
 	if !reflect.DeepEqual(lines, want) {
 		t.Errorf("lines = %q\nwant    %q", lines, want)
+	}
+}
+
+func TestGetProjectsAndChooseProject(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.RequestURI != "/api/cli/v1/projects" {
+			t.Errorf("unexpected request %s %s", r.Method, r.RequestURI)
+		}
+		_, _ = io.WriteString(w, `{"organizations":[{"name":"Zulu","role":"admin","projects":[]},{"name":"Acme","role":"member","projects":[{"name":"Demo","projectId":"blue-game","tier":"pre-launch","future":1}]}]}`)
+	}))
+	defer server.Close()
+	previous := common.PortalBaseURL
+	common.PortalBaseURL = server.URL
+	defer func() { common.PortalBaseURL = previous }()
+	client := portalapi.NewClient(&auth.TokenSet{AccessToken: "test-token"})
+	var buf bytes.Buffer
+	command := &cobra.Command{}
+	command.SetOut(&buf)
+	if err := (&getProjectsOpts{flagFormat: "json"}).runWithClient(command, client, ""); err != nil {
+		t.Fatal(err)
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, buf.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if compact.String() != `[{"organization":"Acme","role":"member","projects":[{"projectId":"blue-game","name":"Demo","tier":"pre-launch"}]},{"organization":"Zulu","role":"admin","projects":[]}]` {
+		t.Errorf("got %s", buf.String())
+	}
+	if project, err := chooseOrgAndProject(client, "blue-game"); err != nil || project.HumanID != "blue-game" || project.Type != portalapi.ProjectTierPreLaunch {
+		t.Fatalf("got %+v, %v", project, err)
+	}
+	if _, err := chooseOrgAndProject(client, "invisible"); err == nil {
+		t.Error("selected inaccessible project")
 	}
 }

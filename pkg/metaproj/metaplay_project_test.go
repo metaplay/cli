@@ -879,3 +879,26 @@ func TestSdkMetadata_MissingSdk(t *testing.T) {
 		t.Errorf("Suggestion = %q, want it to mention 'sdkRootDir'", cliErr.Suggestion)
 	}
 }
+
+func TestRenderProjectConfigYAML_MultipleStacks(t *testing.T) {
+	envs := []portalapi.EnvironmentInfo{
+		{Name: "Dev", HumanID: "blue-game-dev", Type: "development", StackDomain: "a.example.com", HostingType: "self-hosted"},
+		{Name: "Dev", HumanID: "blue-game-dev", Type: "development", StackDomain: "b.example.com", HostingType: "self-hosted"},
+	}
+	_, config, err := RenderProjectConfigYAML(createTestSdkMetadata(), "Unity", "SDK", "Shared", "Backend", createTestProjectInfo("blue-game"), envs)
+	if err != nil || len(config.Environments) != 2 {
+		t.Fatalf("rendered %+v, %v", config, err)
+	}
+	for _, target := range []string{"blue-game-dev", "dev", "Dev"} {
+		if _, err := config.FindEnvironmentConfig(target); err == nil {
+			t.Errorf("selected ambiguous target %q", target)
+		}
+	}
+	if _, err := config.GetEnvironmentByHumanID("blue-game-dev"); err == nil {
+		t.Error("resolved ambiguous ID")
+	}
+	config.Environments[1].Aliases = []string{"second"}
+	if e, err := config.FindEnvironmentConfig("second"); err != nil || e.StackDomain != "b.example.com" || e.HostingType != "self-hosted" {
+		t.Fatalf("resolved %+v, %v", e, err)
+	}
+}
