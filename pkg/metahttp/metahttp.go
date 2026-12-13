@@ -144,7 +144,7 @@ func Download(c *Client, url string, filePath string, onProgress func(downloaded
 //     statuses, where the caller inspects resp.StatusCode()).
 func downloadOnce(c *Client, url string, filePath string, onProgress func(downloaded, total int64)) (*resty.Response, error, error) {
 	// Use SetDoNotParseResponse to get raw response body for streaming.
-	resp, err := c.Resty.R().SetDoNotParseResponse(true).Get(url)
+	resp, err := c.Resty.R().SetHeader("Accept", "*/*").SetDoNotParseResponse(true).Get(url)
 	if err != nil {
 		return nil, fmt.Errorf("failed to reach %s%s: %w", c.BaseURL, url, err), nil
 	}
@@ -152,9 +152,13 @@ func downloadOnce(c *Client, url string, filePath string, onProgress func(downlo
 	rawBody := resp.RawBody()
 	defer func() { _ = rawBody.Close() }()
 
-	// On HTTP error, return the response without a Go error so the caller can
-	// inspect resp.StatusCode() and produce a domain-specific error message.
-	if resp.IsError() {
+	// Streaming bypasses Resty's decoder. Retain small error envelopes for
+	// the caller without buffering arbitrary proxy responses or partial JSON.
+	if resp.StatusCode() != http.StatusOK {
+		const limit = 64 << 10
+		if body, err := io.ReadAll(io.LimitReader(rawBody, limit+1)); err == nil && len(body) <= limit {
+			resp.SetBody(body)
+		}
 		return resp, nil, nil
 	}
 

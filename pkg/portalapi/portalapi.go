@@ -6,9 +6,6 @@ package portalapi
 
 import (
 	"fmt"
-	"math/rand/v2"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -59,38 +56,6 @@ func NewClient(tokenSet *auth.TokenSet) *Client {
 	}
 }
 
-// DownloadSdkByVersionID downloads the SDK with the specified version ID to
-// the target directory. If onProgress is non-nil it is called periodically
-// with (bytesDownloaded, totalBytes).
-func (c *Client) DownloadSdkByVersionID(targetDir, versionID string, onProgress func(downloaded, total int64)) (string, error) {
-	if versionID == "" {
-		return "", fmt.Errorf("version ID is required")
-	}
-
-	// Download the SDK to a temp file.
-	path := fmt.Sprintf("/api/v1/sdk/%s/download", versionID)
-	tmpFilename := fmt.Sprintf("metaplay-sdk-%08x.zip", rand.Uint32())
-	tmpSdkZipPath := filepath.Join(targetDir, tmpFilename)
-	resp, err := metahttp.Download(c.httpClient, path, tmpSdkZipPath, onProgress)
-	if err != nil {
-		return "", fmt.Errorf("failed to download SDK: %w", err)
-	}
-
-	// Handle server errors.
-	if resp.IsError() {
-		_ = os.Remove(tmpSdkZipPath)
-		if resp.StatusCode() == 403 {
-			return "", clierrors.New("SDK download requires accepting the terms and conditions").
-				WithSuggestion("Visit https://portal.metaplay.dev to accept the SDK terms and conditions")
-		}
-		return "", clierrors.Newf("Failed to download the Metaplay SDK (status %d)", resp.StatusCode()).
-			WithSuggestion("Check your network connection and try again")
-	}
-
-	log.Debug().Msgf("Downloaded SDK to %s", tmpSdkZipPath)
-	return tmpSdkZipPath, nil
-}
-
 // FetchEnvironmentInfoByHumanID resolves a single environment by its human ID. When stackDomain
 // is provided, the lookup is unambiguous and at most one matching row exists. When stackDomain
 // is empty and the human ID resolves to more than one environment (possible for self-hosted
@@ -118,26 +83,6 @@ func (c *Client) FetchEnvironmentInfoByHumanID(humanID, stackDomain string) (*En
 	}
 
 	return &envInfos[0], nil
-}
-
-// GetLatestSdkVersionInfo retrieves information about the latest SDK version.
-func (c *Client) GetLatestSdkVersionInfo() (*SdkVersionInfo, error) {
-	sdkInfo, err := metahttp.Get[SdkVersionInfo](c.httpClient, "/api/v1/sdk/latest")
-	if err != nil {
-		return nil, fmt.Errorf("failed to get latest SDK version info: %w", err)
-	}
-	sdkInfo.Version = CanonicalizeSdkVersion(sdkInfo.Version)
-	return &sdkInfo, nil
-}
-
-// GetSdkVersions retrieves a list of all available SDK versions.
-func (c *Client) GetSdkVersions() ([]SdkVersionInfo, error) {
-	sdkVersions, err := metahttp.Get[[]SdkVersionInfo](c.httpClient, "/api/v1/sdk")
-	if err != nil {
-		return nil, fmt.Errorf("failed to get SDK versions: %w", err)
-	}
-	CanonicalizeSdkVersions(sdkVersions)
-	return sdkVersions, nil
 }
 
 // FindSdkVersionByVersionOrName attempts to find an SDK version by its version string or name.
@@ -175,7 +120,7 @@ func (c *Client) FindSdkVersionByVersionOrName(versionOrName string) (*SdkVersio
 	// Try to find an exact match for the version string.
 	for _, v := range versions {
 		if v.Version == canonicalInput {
-			if v.StoragePath == nil {
+			if !v.Downloadable {
 				return nil, fmt.Errorf("SDK version '%s' found but it has no downloadable file", versionOrName)
 			}
 			log.Debug().Msgf("Matched version '%s' (canonicalized from '%s') to SDK version %s", canonicalInput, versionOrName, v.Version)
@@ -186,7 +131,7 @@ func (c *Client) FindSdkVersionByVersionOrName(versionOrName string) (*SdkVersio
 	// If no exact version match, try to find a match in the name
 	for _, v := range versions {
 		if v.Name == versionOrName {
-			if v.StoragePath == nil {
+			if !v.Downloadable {
 				return nil, fmt.Errorf("SDK version with name '%s' found but it has no downloadable file", versionOrName)
 			}
 			log.Debug().Msgf("Matched name '%s' to SDK version %s", versionOrName, v.Version)
@@ -223,7 +168,7 @@ func findLatestForMajorVersion(versions []SdkVersionInfo, majorVersion string) *
 		if !strings.HasPrefix(v.Version, prefix) {
 			continue
 		}
-		if v.StoragePath == nil {
+		if !v.Downloadable {
 			continue
 		}
 
@@ -259,8 +204,8 @@ func (c *Client) DownloadLatestSdk(targetDir string) (string, error) {
 		return "", fmt.Errorf("failed to get latest SDK version info: %w", err)
 	}
 
-	// Check if we have a storage path
-	if latestSdk.StoragePath == nil {
+	// Check if the archive is available
+	if !latestSdk.Downloadable {
 		return "", fmt.Errorf("latest SDK version does not have a downloadable file")
 	}
 

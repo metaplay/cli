@@ -50,7 +50,8 @@ func init() {
 			Integrate Metaplay SDK into an existing Unity project.
 
 			By default, this command downloads the latest Metaplay SDK from the portal. You must be
-			logged in (using 'metaplay auth login') and accept all outstanding personal agreements.
+			logged in (using 'metaplay auth login') and accept all outstanding personal agreements
+			even with --sdk-source, since setup reads the project's environments from the portal.
 
 			This command does the following:
 			1. Extract the Metaplay SDK contents into MetaplaySDK/.
@@ -188,16 +189,15 @@ func (o *initProjectOpts) Run(cmd *cobra.Command) error {
 		}
 	}
 
-	// Only Portal downloads require personal agreements.
+	// Project environments require personal agreements even with a local SDK.
 	portalClient := portalapi.NewClient(tokenSet)
+	if err := ensureSdkDownloadContractsAccepted(cmd.Context(), portalClient, o.flagAutoAgreeContracts); err != nil {
+		return err
+	}
+
 	var sdkVersionInfo *portalapi.SdkVersionInfo = nil
 	var sdkVersionBadge = ""
 	if o.flagSdkSource == "" {
-		err = ensureSdkDownloadContractsAccepted(cmd.Context(), portalClient, o.flagAutoAgreeContracts)
-		if err != nil {
-			return err
-		}
-
 		// Resolve SDK version to download:
 		// - If --sdk-version not specified, fetch the latest public release.
 		// - If --sdk-version specified, try to match it from the available public releases.
@@ -230,7 +230,7 @@ func (o *initProjectOpts) Run(cmd *cobra.Command) error {
 		}
 
 		// The SDK version must be downloadable.
-		if sdkVersionInfo.StoragePath == nil {
+		if !sdkVersionInfo.Downloadable {
 			return fmt.Errorf("latest SDK version does not have a downloadable file")
 		}
 	}
