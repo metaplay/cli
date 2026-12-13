@@ -38,7 +38,7 @@ func acceptSdkAgreements(ctx context.Context, client *portalapi.Client, autoAgre
 				return err
 			}
 			if !agreed {
-				return fmt.Errorf("cannot download the Metaplay SDK without accepting %s", label)
+				return fmt.Errorf("cannot continue without accepting %s", label)
 			}
 		}
 		if _, err := client.AcceptAgreement(ctx, a.AgreementId); err != nil {

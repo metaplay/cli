@@ -43,7 +43,7 @@ Prerequisites:
 
 - The project ID exists in the Metaplay portal (created via portal UI or `metaplay` portal commands — outside this skill's scope).
 - The user is logged in: `metaplay auth login`.
-- The user must accept all outstanding personal agreements before downloading the SDK.
+- The user must accept all outstanding personal agreements before project initialization, even with a local SDK source.
 - A Unity project exists in the working directory. If detection fails, pass `--unity-project=<path>` explicitly.
 
 ## Samples and starter projects
