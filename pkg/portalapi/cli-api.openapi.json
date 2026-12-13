@@ -10,9 +10,370 @@
     }
   ],
   "paths": {
+    "/api/cli/v1/agreements/{agreementId}": {
+      "put": {
+        "operationId": "acceptAgreement",
+        "x-requires-agreements": false,
+        "parameters": [
+          {
+            "name": "agreementId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptAgreementResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Known error codes include INVALID_REQUEST.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Known error codes include UNAUTHORIZED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Known error codes include FORBIDDEN.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Known error codes include AGREEMENT_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Known error codes include ACCOUNT_CONFLICT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Known error codes include INTERNAL_ERROR.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Known error codes include SERVICE_UNAVAILABLE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cli/v1/agreements": {
+      "get": {
+        "operationId": "listAgreements",
+        "x-requires-agreements": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListAgreementsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Known error codes include INVALID_REQUEST.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Known error codes include UNAUTHORIZED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Known error codes include FORBIDDEN.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Known error codes include ACCOUNT_CONFLICT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Known error codes include INTERNAL_ERROR.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Known error codes include SERVICE_UNAVAILABLE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cli/v1/environments": {
+      "get": {
+        "operationId": "listEnvironments",
+        "x-requires-agreements": true,
+        "parameters": [
+          {
+            "name": "environmentId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^\\S+$"
+            }
+          },
+          {
+            "name": "stackDomain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^\\S+$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListEnvironmentsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Known error codes include INVALID_REQUEST.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Known error codes include UNAUTHORIZED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Known error codes include AGREEMENT_REQUIRED, FORBIDDEN.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Known error codes include ACCOUNT_CONFLICT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Known error codes include INTERNAL_ERROR.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Known error codes include SERVICE_UNAVAILABLE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cli/v1/projects": {
+      "get": {
+        "operationId": "listProjects",
+        "x-requires-agreements": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListProjectsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Known error codes include INVALID_REQUEST.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Known error codes include UNAUTHORIZED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Known error codes include FORBIDDEN.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Known error codes include ACCOUNT_CONFLICT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Known error codes include INTERNAL_ERROR.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Known error codes include SERVICE_UNAVAILABLE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/cli/v1/projects/{projectId}/environments": {
       "get": {
         "operationId": "listProjectEnvironments",
+        "x-requires-agreements": true,
         "parameters": [
           {
             "name": "projectId",
@@ -107,6 +468,275 @@
           }
         }
       }
+    },
+    "/api/cli/v1/sdk/versions": {
+      "get": {
+        "operationId": "listSdkVersions",
+        "x-requires-agreements": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListSdkVersionsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Known error codes include INVALID_REQUEST.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Known error codes include UNAUTHORIZED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Known error codes include FORBIDDEN.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Known error codes include ACCOUNT_CONFLICT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Known error codes include INTERNAL_ERROR.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Known error codes include SERVICE_UNAVAILABLE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cli/v1/sdk/versions/{versionId}/download": {
+      "get": {
+        "operationId": "downloadSdkVersion",
+        "x-requires-agreements": true,
+        "parameters": [
+          {
+            "name": "versionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SDK archive",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Known error codes include INVALID_REQUEST.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Known error codes include UNAUTHORIZED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Known error codes include AGREEMENT_REQUIRED, FORBIDDEN, SDK_ARCHIVE_UNAVAILABLE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Known error codes include SDK_ARCHIVE_NOT_FOUND, SDK_VERSION_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Known error codes include ACCOUNT_CONFLICT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Known error codes include INTERNAL_ERROR.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Known error codes include SERVICE_UNAVAILABLE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cli/v1/sdk/versions/latest": {
+      "get": {
+        "operationId": "getLatestSdkVersion",
+        "x-requires-agreements": true,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetLatestSdkVersionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Known error codes include INVALID_REQUEST.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Known error codes include UNAUTHORIZED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Known error codes include AGREEMENT_REQUIRED, FORBIDDEN.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Known error codes include SDK_VERSION_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Known error codes include ACCOUNT_CONFLICT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Known error codes include INTERNAL_ERROR.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Known error codes include SERVICE_UNAVAILABLE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -130,6 +760,180 @@
         "required": [
           "code",
           "message"
+        ]
+      },
+      "AcceptAgreementResponse": {
+        "type": "object",
+        "properties": {
+          "agreementId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "agreementId"
+        ]
+      },
+      "ListAgreementsResponse": {
+        "type": "object",
+        "properties": {
+          "agreements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "agreementId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "version": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "url": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
+              "required": [
+                "agreementId",
+                "name",
+                "version",
+                "url"
+              ]
+            }
+          }
+        },
+        "required": [
+          "agreements"
+        ]
+      },
+      "ListEnvironmentsResponse": {
+        "type": "object",
+        "properties": {
+          "environments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "environmentId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "environmentUuid": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "projectUuid": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "url": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "environmentType": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "envDomain": {
+                  "type": "string"
+                },
+                "stackDomain": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "hostingType": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "environmentId",
+                "environmentUuid",
+                "projectUuid",
+                "name",
+                "url",
+                "createdAt",
+                "environmentType",
+                "envDomain",
+                "stackDomain",
+                "hostingType"
+              ]
+            }
+          }
+        },
+        "required": [
+          "environments"
+        ]
+      },
+      "ListProjectsResponse": {
+        "type": "object",
+        "properties": {
+          "organizations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "projects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "projectId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "tier": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "projectId",
+                      "name",
+                      "tier"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "role",
+                "projects"
+              ]
+            }
+          }
+        },
+        "required": [
+          "organizations"
         ]
       },
       "ListProjectEnvironmentsResponse": {
@@ -173,6 +977,131 @@
         },
         "required": [
           "environments"
+        ]
+      },
+      "ListSdkVersionsResponse": {
+        "type": "object",
+        "properties": {
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "versionId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "isPublic": {
+                  "type": "boolean"
+                },
+                "isTestAsset": {
+                  "type": "boolean"
+                },
+                "releaseDate": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "releaseNotesUrl": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "storagePath": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "downloadable": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "versionId",
+                "version",
+                "name",
+                "description",
+                "isPublic",
+                "isTestAsset",
+                "releaseDate",
+                "releaseNotesUrl",
+                "storagePath",
+                "createdAt",
+                "downloadable"
+              ]
+            }
+          }
+        },
+        "required": [
+          "versions"
+        ]
+      },
+      "GetLatestSdkVersionResponse": {
+        "type": "object",
+        "properties": {
+          "versionId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "version": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "nullable": true,
+            "type": "string"
+          },
+          "isPublic": {
+            "type": "boolean"
+          },
+          "isTestAsset": {
+            "type": "boolean"
+          },
+          "releaseDate": {
+            "nullable": true,
+            "type": "string"
+          },
+          "releaseNotesUrl": {
+            "nullable": true,
+            "type": "string"
+          },
+          "storagePath": {
+            "nullable": true,
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "downloadable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "versionId",
+          "version",
+          "name",
+          "description",
+          "isPublic",
+          "isTestAsset",
+          "releaseDate",
+          "releaseNotesUrl",
+          "storagePath",
+          "createdAt",
+          "downloadable"
         ]
       }
     }

@@ -83,15 +83,26 @@ func TestGetSdkVersionsOpts_RunWithClient_JSON(t *testing.T) {
 }
 
 func TestGetServerInfoOpts_PrintServerInfo_JSON(t *testing.T) {
-	const response = `{"id":"env","project_id":"project","name":"Demo","url":"https://example.com",
-		"created_at":"2025-03-01T00:00:00Z","type":"staging","human_id":"demo-stage",
-		"env_domain":"demo.example.com","stack_domain":"stack.example.com","hosting_type":"self-hosted","extra":"ignore"}`
-	var env portalapi.EnvironmentInfo
-	if err := json.Unmarshal([]byte(response), &env); err != nil {
+	const response = `{"environments":[{"environmentUuid":"11111111-1111-4111-8111-111111111111","projectUuid":"22222222-2222-4222-8222-222222222222","name":"Demo","url":"https://example.com",
+		"createdAt":"2025-03-01T00:00:00Z","environmentType":"staging","environmentId":"demo-stage",
+		"envDomain":"demo.example.com","stackDomain":"stack.example.com","hostingType":"self-hosted","extra":"ignore"}]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.RequestURI != "/api/cli/v1/environments?environmentId=demo-stage&stackDomain=stack.example.com" {
+			t.Errorf("unexpected request %s", r.RequestURI)
+		}
+		_, _ = w.Write([]byte(response))
+	}))
+	defer server.Close()
+	previous := common.PortalBaseURL
+	common.PortalBaseURL = server.URL
+	defer func() { common.PortalBaseURL = previous }()
+	client := portalapi.NewClient(&auth.TokenSet{AccessToken: "test-token"})
+	env, err := client.FetchEnvironmentInfoByHumanID("demo-stage", "stack.example.com")
+	if err != nil {
 		t.Fatal(err)
 	}
-	info := newServerInfo(&env, &helmReleaseInfo{Name: "game", Revision: 2}, &deploymentImageInfo{ImageTag: "latest"})
-	const want = `{"portal_info":{"id":"env","project_id":"project","name":"Demo","url":"https://example.com",` +
+	info := newServerInfo(env, &helmReleaseInfo{Name: "game", Revision: 2}, &deploymentImageInfo{ImageTag: "latest"})
+	const want = `{"portal_info":{"id":"11111111-1111-4111-8111-111111111111","project_id":"22222222-2222-4222-8222-222222222222","name":"Demo","url":"https://example.com",` +
 		`"created_at":"2025-03-01T00:00:00Z","type":"staging","human_id":"demo-stage",` +
 		`"env_domain":"demo.example.com","stack_domain":"stack.example.com","hosting_type":"self-hosted"},` +
 		`"helm_release":{"name":"game","status":"","chart_name":"","chart_version":"","namespace":"","last_deployed":"0001-01-01T00:00:00Z","revision":2},` +

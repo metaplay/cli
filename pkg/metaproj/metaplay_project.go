@@ -495,24 +495,11 @@ func ValidateProjectConfig(projectDir string, config *ProjectConfig) error {
 		}
 	}
 
-	// Validate environments.
-	for endNdx, envConfig := range config.Environments {
+	if err := validateEnvironmentSelectors(config); err != nil {
+		return err
+	}
+	for _, envConfig := range config.Environments {
 		envName := envConfig.Name
-		if envConfig.Name == "" {
-			return fmt.Errorf("environment at index %d did not specify required field 'name'", endNdx)
-		}
-		if envConfig.HumanID == "" {
-			return fmt.Errorf("environment '%s' did not specify required field 'humanId'", envName)
-		}
-		if err := ValidateEnvironmentID(envConfig.HostingType, envConfig.HumanID); err != nil {
-			return fmt.Errorf("environment '%s' specified invalid 'humanId': %w", envName, err)
-		}
-		if envConfig.StackDomain == "" {
-			return fmt.Errorf("environment '%s' did not specify required field 'stackDomain'", envName)
-		}
-		if envConfig.Type == "" {
-			return fmt.Errorf("environment '%s' did not specify required field 'type'", envName)
-		}
 		if envConfig.ServerValuesFile != "" {
 			err := ValidateHelmValuesFile(filepath.Join(projectDir, envConfig.ServerValuesFile))
 			if err != nil {
@@ -531,6 +518,50 @@ func ValidateProjectConfig(projectDir string, config *ProjectConfig) error {
 			if _, exists := config.AuthProviders[envConfig.AuthProvider]; !exists {
 				return fmt.Errorf("environment '%s' specifies auth provider '%s' which is not defined in authProviders", envName, envConfig.AuthProvider)
 			}
+		}
+	}
+
+	return nil
+}
+
+// ValidateEnvironmentUpdate checks the rendered config with the same decoder,
+// defaults and environment rules used when loading a project. Local files and
+// authentication settings have already been checked when opening the project.
+func ValidateEnvironmentUpdate(content []byte) error {
+	var config ProjectConfig
+	if err := yaml.Unmarshal(content, &config); err != nil {
+		return err
+	}
+	if err := ApplyProjectConfigDefaults(&config); err != nil {
+		return err
+	}
+	return validateEnvironmentSelectors(&config)
+}
+
+func validateEnvironmentSelectors(config *ProjectConfig) error {
+	// Validate environments.
+	seenEnvironments := make(map[[2]string]bool)
+	for endNdx, envConfig := range config.Environments {
+		key := [2]string{envConfig.HumanID, envConfig.StackDomain}
+		if seenEnvironments[key] {
+			return fmt.Errorf("multiple environments match %q on stack %q", envConfig.HumanID, envConfig.StackDomain)
+		}
+		seenEnvironments[key] = true
+		envName := envConfig.Name
+		if envConfig.Name == "" {
+			return fmt.Errorf("environment at index %d did not specify required field 'name'", endNdx)
+		}
+		if envConfig.HumanID == "" {
+			return fmt.Errorf("environment '%s' did not specify required field 'humanId'", envName)
+		}
+		if err := ValidateEnvironmentID(envConfig.HostingType, envConfig.HumanID); err != nil {
+			return fmt.Errorf("environment '%s' specified invalid 'humanId': %w", envName, err)
+		}
+		if envConfig.StackDomain == "" {
+			return fmt.Errorf("environment '%s' did not specify required field 'stackDomain'", envName)
+		}
+		if envConfig.Type == "" {
+			return fmt.Errorf("environment '%s' did not specify required field 'type'", envName)
 		}
 	}
 
@@ -690,46 +721,33 @@ func NewMetaplayProjectWithSdkMetadata(projectDir string, projectConfig *Project
 	return project, nil
 }
 
-// Find a matching environment from the project config.
-// The first environment that matches 'environment' is chosen.
-// The 'environment' argument can match the humanID, name, or an alias of the environment.
+// FindEnvironmentConfig resolves a unique ID, suffix, name or alias.
 func (projectConfig *ProjectConfig) FindEnvironmentConfig(environment string) (*ProjectEnvironmentConfig, error) {
-	for _, envConfig := range projectConfig.Environments {
-		// Match by HumanID.
-		if envConfig.HumanID == environment {
-			return &envConfig, nil
-		}
-
-		// Match by human ID suffix, e.g., 'quickly' matches env 'lovely-wombats-build-quickly' for project 'lovely-wombats-build'.
-		suffixed := fmt.Sprintf("%s-%s", projectConfig.ProjectHumanID, environment)
-		if envConfig.HumanID == suffixed {
-			return &envConfig, nil
-		}
-
-		// Match by display name.
-		if envConfig.Name == environment {
-			return &envConfig, nil
-		}
-
-		// Match by alias.
-		if slices.Contains(envConfig.Aliases, environment) {
-			return &envConfig, nil
-		}
-	}
-
-	return nil, clierrors.Newf("Environment '%s' not found in metaplay-project.yaml", environment).
-		WithSuggestion(formatEnvironmentList(projectConfig))
+	suffixed := projectConfig.ProjectHumanID + "-" + environment
+	return projectConfig.findEnvironment(environment, func(e ProjectEnvironmentConfig) bool {
+		return e.HumanID == environment || e.HumanID == suffixed || e.Name == environment || slices.Contains(e.Aliases, environment)
+	})
 }
 
+// GetEnvironmentByHumanID requires the ID to identify a single stack.
 func (projectConfig *ProjectConfig) GetEnvironmentByHumanID(humanID string) (*ProjectEnvironmentConfig, error) {
-	// Match by HumanID.
-	for _, envConfig := range projectConfig.Environments {
-		if envConfig.HumanID == humanID {
-			return &envConfig, nil
+	return projectConfig.findEnvironment(humanID, func(e ProjectEnvironmentConfig) bool { return e.HumanID == humanID })
+}
+
+func (projectConfig *ProjectConfig) findEnvironment(target string, matches func(ProjectEnvironmentConfig) bool) (*ProjectEnvironmentConfig, error) {
+	var found *ProjectEnvironmentConfig
+	for _, env := range projectConfig.Environments {
+		if matches(env) {
+			if found != nil {
+				return nil, clierrors.Newf("Multiple environments match '%s' in metaplay-project.yaml", target).WithSuggestion("Specify a unique name or alias for the intended stack")
+			}
+			found = &env
 		}
 	}
-	return nil, clierrors.Newf("Environment '%s' not found", humanID).
-		WithSuggestion(formatEnvironmentList(projectConfig))
+	if found == nil {
+		return nil, clierrors.Newf("Environment '%s' not found in metaplay-project.yaml", target).WithSuggestion(formatEnvironmentList(projectConfig))
+	}
+	return found, nil
 }
 
 // formatEnvironmentList returns a formatted list of available environments,
@@ -879,9 +897,12 @@ features:
 # Project environments.
 environments:
 {{range .Environments}}  - name: {{yaml .Name}}
-    humanId: {{.HumanID}}
-    type: {{.Type}}
-    stackDomain: {{.StackDomain}}
+    humanId: {{yaml .HumanID}}
+    {{- if .HostingType}}
+    hostingType: {{yaml (printf "%s" .HostingType)}}
+    {{- end}}
+    type: {{yaml (printf "%s" .Type)}}
+    stackDomain: {{yaml .StackDomain}}
 {{end}}`))
 
 // RenderProjectConfigYAML generates the YAML content for a project config file.
