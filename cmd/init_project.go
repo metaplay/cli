@@ -5,7 +5,6 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,7 +13,6 @@ import (
 	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/internal/tui"
 	"github.com/metaplay/cli/pkg/auth"
-	"github.com/metaplay/cli/pkg/common"
 	"github.com/metaplay/cli/pkg/filesetwriter"
 	"github.com/metaplay/cli/pkg/metaproj"
 	"github.com/metaplay/cli/pkg/portalapi"
@@ -32,7 +30,7 @@ type initProjectOpts struct {
 	flagSdkVersion         string // Metaplay SDK version to use (e.g., "34.0").
 	flagSdkSource          string // Path to Metaplay SDK release .zip to use.
 	flagUnityProjectPath   string // Path to the Unity project files within the project.
-	flagAutoAgreeContracts bool   // Automatically agree to the terms & conditions.
+	flagAutoAgreeContracts bool   // Automatically accept all outstanding personal agreements.
 	flagAutoConfirm        bool   // Automatically confirm the 'Does this look correct?'
 	flagNoSample           bool   // Skip installing the MetaplayHelloWorld sample.
 
@@ -52,8 +50,7 @@ func init() {
 			Integrate Metaplay SDK into an existing Unity project.
 
 			By default, this command downloads the latest Metaplay SDK from the portal. You must be
-			logged in (using 'metaplay auth login') and have signed the SDK terms and conditions in
-			the portal (https://portal.metaplay.dev).
+			logged in (using 'metaplay auth login') and accept all outstanding personal agreements.
 
 			This command does the following:
 			1. Extract the Metaplay SDK contents into MetaplaySDK/.
@@ -95,7 +92,7 @@ func init() {
 	flags.StringVar(&o.flagSdkVersion, "sdk-version", "", "Specify Metaplay SDK version to use, defaults to latest (optional)")
 	flags.StringVar(&o.flagSdkSource, "sdk-source", "", "Install from the specified SDK archive file or use existing MetaplaySDK directory, eg, 'metaplay-sdk-release-34.0.zip' (optional)")
 	flags.StringVar(&o.flagUnityProjectPath, "unity-project", "", "Path to the Unity project files within the project (default: auto-detect)")
-	flags.BoolVar(&o.flagAutoAgreeContracts, "auto-agree", false, "Automatically agree to the privacy policy and terms and conditions")
+	flags.BoolVar(&o.flagAutoAgreeContracts, "auto-agree", false, autoAgreeHelp)
 	flags.BoolVar(&o.flagAutoConfirm, "yes", false, "Automatically confirm the 'Does this look correct?' confirmation")
 	flags.BoolVar(&o.flagNoSample, "no-sample", false, "Skip installing the MetaplayHelloWorld sample scene")
 
@@ -191,12 +188,11 @@ func (o *initProjectOpts) Run(cmd *cobra.Command) error {
 		}
 	}
 
-	// If download SDK from portal, general terms & conditions must be approved for download to work.
+	// Only Portal downloads require personal agreements.
 	portalClient := portalapi.NewClient(tokenSet)
 	var sdkVersionInfo *portalapi.SdkVersionInfo = nil
 	var sdkVersionBadge = ""
 	if o.flagSdkSource == "" {
-		// Ensure Privacy Policy is accepted.
 		err = ensureSdkDownloadContractsAccepted(cmd.Context(), portalClient, o.flagAutoAgreeContracts)
 		if err != nil {
 			return err
@@ -402,65 +398,6 @@ func (o *initProjectOpts) Run(cmd *cobra.Command) error {
 	log.Info().Msgf("- Added pre-built game config archive to %s", styles.RenderTechnical(filepath.ToSlash(filepath.Join(o.relativeUnityProjectPath, "Assets/StreamingAssets/"))))
 	log.Info().Msgf("- Added reference to Metaplay Client SDK in %s", styles.RenderTechnical(filepath.ToSlash(filepath.Join(o.relativeUnityProjectPath, "Packages/manifest.json"))))
 
-	return nil
-}
-
-// ensureSdkDownloadContractsAccepted ensures that the user has agreed to the Privacy Policy and Terms & Conditions
-// before SDK download. If auto-agree is specified, the contracts are accepted automatically, otherwise the user is
-// prompted to agree to the contracts.
-func ensureSdkDownloadContractsAccepted(ctx context.Context, portalClient *portalapi.Client, autoAgree bool) error {
-	log.Debug().Msg("Fetch the user state to see which contracts have been signed")
-	userState, err := portalClient.GetUserState()
-	if err != nil {
-		return err
-	}
-
-	if err := ensureContractAccepted(ctx, portalClient, &userState.Contracts.PrivacyPolicy, autoAgree); err != nil {
-		return err
-	}
-	if err := ensureContractAccepted(ctx, portalClient, &userState.Contracts.TermsAndConditions, autoAgree); err != nil {
-		return err
-	}
-	return nil
-}
-
-// ensureContractAccepted ensures that the specified contract has been signed by the user. If the contract is not
-// yet accepted, the user is prompted to do so, or if auto-agree is specified, the contract is accepted automatically.
-func ensureContractAccepted(ctx context.Context, portalClient *portalapi.Client, contractState *portalapi.UserCoreContract, autoAgree bool) error {
-	// If already signed, return immediately.
-	if contractState.ContractSignature != nil {
-		return nil
-	}
-
-	// If auto-agree not specified, confirm the user for agreement to contract.
-	if !autoAgree {
-		if !tui.IsInteractiveMode() {
-			return clierrors.Newf("Agreement to the Metaplay %s is required", contractState.Name).
-				WithSuggestion("Use --auto-agree to accept it when running in non-interactive mode")
-		}
-
-		contractURL := fmt.Sprintf("%s/contracts/%s", common.PortalBaseURL, contractState.ID)
-		choice, err := tui.DoConfirmDialog(
-			ctx,
-			fmt.Sprintf("Agree to %s", contractState.Name),
-			fmt.Sprintf("You need to agree to the Metaplay %s in order to download the Metaplay SDK:\n  %s", contractState.Name, contractURL),
-			"Do you agree?")
-		if err != nil {
-			return err
-		}
-
-		if !choice {
-			return fmt.Errorf("refused to accept %s; unable to download Metaplay SDK", contractState.Name)
-		}
-	}
-
-	// Update agreed-to status in portal
-	err := portalClient.AgreeToContract(contractState.ID)
-	if err != nil {
-		return err
-	}
-
-	log.Info().Msgf(" %s Agreed to %s!", styles.RenderSuccess("✓"), contractState.Name)
 	return nil
 }
 
