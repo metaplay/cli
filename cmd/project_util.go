@@ -397,11 +397,23 @@ func resolveEnvironment(ctx context.Context, project *metaproj.MetaplayProject, 
 	return envConfig, tokenSet, nil
 }
 
+func fetchAccessibleOrganizations(client *portalapi.Client) ([]portalapi.OrganizationWithProjects, error) {
+	orgs, err := client.FetchUserOrgsAndProjects()
+	if err != nil {
+		return nil, err
+	}
+	if len(orgs) == 0 {
+		return nil, clierrors.New("No accessible organizations found").
+			WithSuggestion("Create a new organization at https://portal.metaplay.dev, or request access to an existing one from your team")
+	}
+	return orgs, nil
+}
+
 // Choose target project either with human ID provided (still validated against the portal-returned data) or
 // let the user interactively choose from a list of projects fetched from the portal.
 func chooseOrgAndProject(portalClient *portalapi.Client, projectID string) (*portalapi.ProjectInfo, error) {
 	// Fetch all the available organizations and projects.
-	orgsAndProjects, err := portalClient.FetchUserOrgsAndProjects()
+	orgsAndProjects, err := fetchAccessibleOrganizations(portalClient)
 	if err != nil {
 		return nil, err
 	}

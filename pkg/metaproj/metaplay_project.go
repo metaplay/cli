@@ -535,7 +535,19 @@ func ValidateEnvironmentUpdate(content []byte) error {
 	if err := ApplyProjectConfigDefaults(&config); err != nil {
 		return err
 	}
-	return validateEnvironmentSelectors(&config)
+	if err := validateEnvironmentSelectors(&config); err != nil {
+		return err
+	}
+	// A new ID suffix may shadow an existing alias. Check only on sync so
+	// older projects with ambiguous selectors can still be opened.
+	for _, env := range config.Environments {
+		for _, alias := range env.Aliases {
+			if _, err := config.FindEnvironmentConfig(alias); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func validateEnvironmentSelectors(config *ProjectConfig) error {

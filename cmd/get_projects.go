@@ -107,7 +107,7 @@ func (o *getProjectsOpts) Run(cmd *cobra.Command) error {
 }
 
 func (o *getProjectsOpts) runWithClient(cmd *cobra.Command, portalClient *portalapi.Client, currentProjectID string) error {
-	orgs, err := portalClient.FetchUserOrgsAndProjects()
+	orgs, err := fetchAccessibleOrganizations(portalClient)
 	if err != nil {
 		return err
 	}

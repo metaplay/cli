@@ -16,6 +16,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/pkg/auth"
 	"github.com/metaplay/cli/pkg/common"
 	"github.com/metaplay/cli/pkg/portalapi"
@@ -196,4 +197,33 @@ func TestGetProjectsAndChooseProject(t *testing.T) {
 	if _, err := chooseOrgAndProject(client, "invisible"); err == nil {
 		t.Error("selected inaccessible project")
 	}
+}
+
+func TestProjectsWithoutOrganizations(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"organizations":[]}`)
+	}))
+	defer server.Close()
+	previous := common.PortalBaseURL
+	common.PortalBaseURL = server.URL
+	defer func() { common.PortalBaseURL = previous }()
+	client := portalapi.NewClient(&auth.TokenSet{AccessToken: "test-token"})
+	check := func(err error) {
+		t.Helper()
+		e, ok := clierrors.AsCLIError(err)
+		if !ok || e.Message != "No accessible organizations found" || e.Suggestion != "Create a new organization at https://portal.metaplay.dev, or request access to an existing one from your team" {
+			t.Errorf("unexpected error: %+v", e)
+		}
+	}
+	for _, format := range []string{"text", "json"} {
+		var out bytes.Buffer
+		command := &cobra.Command{}
+		command.SetOut(&out)
+		check((&getProjectsOpts{flagFormat: format}).runWithClient(command, client, ""))
+		if out.Len() != 0 {
+			t.Errorf("unexpected %s output: %s", format, out.String())
+		}
+	}
+	_, err := chooseOrgAndProject(client, "blue-game")
+	check(err)
 }

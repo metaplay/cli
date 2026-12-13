@@ -327,6 +327,7 @@ environments:
 	for _, tc := range []struct{ name, id, display, reason string }{
 		{"rename conflicts with hidden alias", "blue-game-dev", "preview", "conflicts with name"},
 		{"new ID conflicts with hidden alias", "preview", "New", "conflicts with humanId"},
+		{"new suffix conflicts with hidden alias", "blue-game-preview", "New", "Multiple environments match 'preview'"},
 		{"invalid ID", "invalid id", "New", "invalid 'humanId'"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -335,5 +336,20 @@ environments:
 				t.Fatalf("expected unchanged file and %q, got %v and %s", tc.reason, err, got)
 			}
 		})
+	}
+}
+
+func TestSyncAllowsAliasMatchingOwnSuffix(t *testing.T) {
+	const input = `projectID: blue-game
+environments:
+  - name: Old
+    humanId: blue-game-preview
+    stackDomain: visible.example.com
+    type: development
+    aliases: [preview]
+`
+	got, err := updateEnvironmentsInYAML(t, input, []portalapi.EnvironmentInfo{{Name: "New", HumanID: "blue-game-preview", StackDomain: "visible.example.com", Type: "development", HostingType: "self-hosted"}})
+	if err != nil || !strings.Contains(got, "name: New") || !strings.Contains(got, "aliases: [preview]") {
+		t.Fatalf("expected updated environment with alias, got %v and %s", err, got)
 	}
 }
