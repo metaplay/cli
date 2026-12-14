@@ -64,3 +64,14 @@ func TestConfirmDialogAnswer(t *testing.T) {
 		t.Errorf("error = %v, choice = %v, want yes", err, confirm.choice)
 	}
 }
+
+// Enter picks the dialog's default. A destructive operation uses the default-no
+// dialog, so a reflexive Enter does not confirm it.
+func TestConfirmDialogEnterPicksDefault(t *testing.T) {
+	for _, defaultYes := range []bool{true, false} {
+		confirm, err := answerDialog(t, newConfirmDialog(context.Background(), "", "", "Sure?", defaultYes), "\r")
+		if err != nil || confirm.choice != defaultYes {
+			t.Errorf("defaultYes = %v: error = %v, choice = %v", defaultYes, err, confirm.choice)
+		}
+	}
+}

@@ -44,12 +44,17 @@ import (
 func resolveEnvironmentForDatabaseOps(
 	ctx context.Context,
 	argEnvironment string,
+	waitsForOperation bool,
 ) (*metaproj.ProjectEnvironmentConfig, *envapi.TargetEnvironment, *envapi.DatabaseCapabilitiesResponse, error) {
 	project, err := tryResolveProject()
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	envConfig, tokenSet, err := resolveEnvironment(ctx, project, argEnvironment)
+	tokenValidFor := time.Duration(0)
+	if waitsForOperation {
+		tokenValidFor = databaseOperationTokenValidity
+	}
+	envConfig, tokenSet, err := resolveEnvironmentValidFor(ctx, project, argEnvironment, tokenValidFor)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -69,6 +74,14 @@ func resolveEnvironmentForDatabaseOps(
 	return envConfig, targetEnv, caps, nil
 }
 
+// databaseOperationTokenValidity is how long the access token must stay valid
+// when a command starts that may wait for an operation to finish. The StackAPI
+// client keeps the token it is created with, so a shorter-lived token is refreshed
+// first. A wait that outlives the token fails with 401, while the operation
+// itself continues on the server. Snapshot creation and rollback
+// normally finish well within this time.
+const databaseOperationTokenValidity = 6 * time.Hour
+
 // Output format constants used by database commands that support --format.
 const (
 	databaseFormatText = "text"
@@ -84,6 +97,15 @@ func validateDatabaseFormat(flagFormat string) error {
 	default:
 		return clierrors.NewUsageErrorf("Invalid format %q", flagFormat).
 			WithSuggestion("Use --format=text for human-readable output or --format=json for scripting")
+	}
+}
+
+// redirectLogForJSON sends the log to stderr when the output format is JSON, so
+// stdout carries only the JSON document. Progress lines, heartbeats, warnings and
+// login prompts all go through the log. Call it first in Run().
+func redirectLogForJSON(flagFormat string) {
+	if flagFormat == databaseFormatJSON {
+		log.Logger = stderrLogger
 	}
 }
 
@@ -426,7 +448,9 @@ func printCapabilitiesUnsupported(envName string) {
 }
 
 // waitForDatabaseOperation polls the given operation until it reaches a
-// terminal state or the context is cancelled. The caller must provide the
+// terminal state or the context is cancelled. An initialOp that is already
+// terminal, as the response that started an operation can be, is returned
+// without polling. The caller must provide the
 // already-known current state as initialOp — the helper waits one poll
 // interval before fetching again, so there is no redundant round-trip and
 // no duplicate output for callers that have already rendered initialOp.
@@ -464,7 +488,14 @@ func waitForDatabaseOperation(
 
 		op, err := target.GetDatabaseOperation(operationID)
 		if err != nil {
-			return nil, mapDatabaseHTTPError(err, "get operation")
+			err = mapDatabaseHTTPError(err, "get operation")
+			if cliErr, ok := clierrors.AsCLIError(err); ok {
+				err = cliErr.WithDetails(
+					"The operation continues on the server. Check it with:",
+					fmt.Sprintf("  metaplay database operation-status %s %s --watch", target.HumanID, operationID),
+				)
+			}
+			return nil, err
 		}
 		statusChanged := op.Status != lastStatus
 		if statusChanged {
@@ -502,7 +533,8 @@ type shardOperationResult struct {
 // runShardOperation initiates a mutating database operation (via the
 // provided initiate func) on one shard, logs the accepted operation id, and
 // unless noWait is true, polls the operation until it reaches a terminal
-// state. operationDescription is used in user-visible messages ("snapshot
+// state. An operation that has failed is returned as an error, also with noWait
+// when the initiating response already shows the failure. operationDescription is used in user-visible messages ("snapshot
 // create", "snapshot delete", "rollback database"). multiShard controls
 // whether per-shard log lines are prefixed with "[shard N]".
 func runShardOperation(
@@ -521,10 +553,18 @@ func runShardOperation(
 
 	op, err := initiate()
 	if err != nil {
-		return shardOperationResult{
-			ShardIndex: shardIndex,
-			Err:        mapDatabaseHTTPError(err, operationDescription),
+		mapped := mapDatabaseHTTPError(err, operationDescription)
+		if cliErr, ok := clierrors.AsCLIError(mapped); ok && metahttp.MayHaveBeenProcessed(err) {
+			mapped = cliErr.WithSuggestion(fmt.Sprintf(
+				"The %s may have started anyway. Check with 'metaplay database list-operations %s' before running the command again",
+				operationDescription, target.HumanID))
 		}
+		return shardOperationResult{ShardIndex: shardIndex, Err: mapped}
+	}
+	// The response can already show the operation as failed. Report that also
+	// with noWait, which skips the polling but not a failure that is already known.
+	if err := operationFailedError(op, prefix+operationDescription); err != nil {
+		return shardOperationResult{ShardIndex: shardIndex, Operation: op, Err: err}
 	}
 	log.Info().Msgf("%s%s %s accepted (op: %s)",
 		prefix,
@@ -532,7 +572,7 @@ func runShardOperation(
 		operationDescription,
 		styles.RenderTechnical(op.OperationID))
 
-	if noWait || op.IsTerminal() {
+	if noWait {
 		return shardOperationResult{ShardIndex: shardIndex, Operation: op}
 	}
 
@@ -541,31 +581,40 @@ func runShardOperation(
 			log.Info().Msgf("%s  status: %s", prefix, renderOperationStatusStyled(u.Status))
 		},
 		func(elapsed time.Duration, u *envapi.DatabaseOperation) {
-			msg := fmt.Sprintf("still %s (elapsed %s)", u.Status, formatElapsed(elapsed))
-			if u.Progress != nil {
-				msg = fmt.Sprintf("still %s (elapsed %s, %d%%)", u.Status, formatElapsed(elapsed), *u.Progress)
-			}
-			log.Info().Msgf("%s  %s %s", prefix, styles.RenderMuted("…"), msg)
+			log.Info().Msgf("%s  %s %s", prefix, styles.RenderMuted("…"), describeOperationHeartbeat(elapsed, u))
 		})
 	if err != nil {
 		return shardOperationResult{ShardIndex: shardIndex, Operation: op, Err: err}
 	}
 
-	if final.Status == envapi.DatabaseOperationStatusFailed {
-		msg := "operation failed"
-		if final.Error != nil && *final.Error != "" {
-			msg = *final.Error
-		}
-		return shardOperationResult{
-			ShardIndex: shardIndex,
-			Operation:  final,
-			Err: clierrors.Newf("%s%s failed: %s",
-				prefix, operationDescription, msg),
-		}
+	if err := operationFailedError(final, prefix+operationDescription); err != nil {
+		return shardOperationResult{ShardIndex: shardIndex, Operation: final, Err: err}
 	}
 
 	log.Info().Msgf("%s%s %s completed", prefix, styles.RenderSuccess("✓"), operationDescription)
 	return shardOperationResult{ShardIndex: shardIndex, Operation: final}
+}
+
+// operationFailedError returns an error naming subject and the backend's error
+// message if op has failed, and nil otherwise.
+func operationFailedError(op *envapi.DatabaseOperation, subject string) error {
+	if op.Status != envapi.DatabaseOperationStatusFailed {
+		return nil
+	}
+	msg := "operation failed"
+	if op.Error != nil && *op.Error != "" {
+		msg = *op.Error
+	}
+	return clierrors.Newf("%s failed: %s", subject, msg)
+}
+
+// describeOperationHeartbeat renders the periodic progress line shown while an
+// operation's status stays the same, eg, "still in-progress (elapsed 2m, 40%)".
+func describeOperationHeartbeat(elapsed time.Duration, op *envapi.DatabaseOperation) string {
+	if op.Progress != nil {
+		return fmt.Sprintf("still %s (elapsed %s, %d%%)", op.Status, formatElapsed(elapsed), *op.Progress)
+	}
+	return fmt.Sprintf("still %s (elapsed %s)", op.Status, formatElapsed(elapsed))
 }
 
 // aggregateShardResults joins multiple per-shard results into a single error
@@ -573,12 +622,23 @@ func runShardOperation(
 // the failed shards. Intended for --all-shards fan-out commands.
 func aggregateShardResults(operationDescription string, results []shardOperationResult) error {
 	var failed []string
+	failedCount := 0
 	for _, r := range results {
-		if r.Err != nil {
-			failed = append(failed, fmt.Sprintf("shard %d: %s", r.ShardIndex, r.Err.Error()))
+		if r.Err == nil {
+			continue
+		}
+		failedCount++
+		// CLIError.Error() is the message alone, so carry the details and the
+		// suggestion over too: they can say the operation may be running.
+		message, details, suggestion := describeError(r.Err)
+		failed = append(failed, fmt.Sprintf("shard %d: %s", r.ShardIndex, message))
+		for _, line := range append(details, suggestion) {
+			if line != "" {
+				failed = append(failed, fmt.Sprintf("shard %d: %s", r.ShardIndex, line))
+			}
 		}
 	}
-	if len(failed) == 0 {
+	if failedCount == 0 {
 		return nil
 	}
 	// Single-shard commands: return the shard's error directly. Wrapping it
@@ -588,6 +648,15 @@ func aggregateShardResults(operationDescription string, results []shardOperation
 	if len(results) == 1 {
 		return results[0].Err
 	}
-	return clierrors.Newf("%s failed on %d of %d shards", operationDescription, len(failed), len(results)).
+	return clierrors.Newf("%s failed on %d of %d shards", operationDescription, failedCount, len(results)).
 		WithDetails(failed...)
+}
+
+// describeError splits err into its message, details and suggestion. Only a
+// CLIError has details and a suggestion.
+func describeError(err error) (message string, details []string, suggestion string) {
+	if cliErr, ok := clierrors.AsCLIError(err); ok {
+		return cliErr.Message, cliErr.Details, cliErr.Suggestion
+	}
+	return err.Error(), nil, ""
 }

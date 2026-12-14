@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/internal/tui"
@@ -226,6 +227,12 @@ func resolveProject() (*metaproj.MetaplayProject, error) {
 // Resolve the environment configuration. First, try the project config, if available.
 // Otherwise, fetch the information from the portal.
 func resolveEnvironment(ctx context.Context, project *metaproj.MetaplayProject, environment string) (*metaproj.ProjectEnvironmentConfig, *auth.TokenSet, error) {
+	return resolveEnvironmentValidFor(ctx, project, environment, 0)
+}
+
+// resolveEnvironmentValidFor is resolveEnvironment for a caller that holds on to
+// the access token: it is refreshed first if it expires within tokenValidFor.
+func resolveEnvironmentValidFor(ctx context.Context, project *metaproj.MetaplayProject, environment string, tokenValidFor time.Duration) (*metaproj.ProjectEnvironmentConfig, *auth.TokenSet, error) {
 	var envConfig *metaproj.ProjectEnvironmentConfig
 	var err error
 
@@ -278,7 +285,7 @@ func resolveEnvironment(ctx context.Context, project *metaproj.MetaplayProject, 
 		}
 
 		// Ensure the user is logged in.
-		tokenSet, err := tui.RequireLoggedIn(ctx, authProvider)
+		tokenSet, err := tui.RequireLoggedInValidFor(ctx, authProvider, tokenValidFor)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -294,7 +301,7 @@ func resolveEnvironment(ctx context.Context, project *metaproj.MetaplayProject, 
 	}
 
 	// Ensure the user is logged in.
-	tokenSet, err := tui.RequireLoggedIn(ctx, authProvider)
+	tokenSet, err := tui.RequireLoggedInValidFor(ctx, authProvider, tokenValidFor)
 	if err != nil {
 		return nil, nil, err
 	}

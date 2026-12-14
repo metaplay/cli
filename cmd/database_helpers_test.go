@@ -6,7 +6,9 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -507,4 +509,136 @@ func TestDatabaseAvailabilityErrorMapping(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An operation can already be terminal in the response that initiated it. A
+// failed one must be reported as a failure, not as accepted.
+func TestRunShardOperation_TerminalOnInitiate(t *testing.T) {
+	backendError := "snapshot quota exceeded"
+	cases := []struct {
+		name    string
+		status  string
+		errMsg  *string
+		noWait  bool
+		wantErr string
+	}{
+		{"failed", envapi.DatabaseOperationStatusFailed, &backendError, false, "rollback failed: snapshot quota exceeded"},
+		{"failed without message", envapi.DatabaseOperationStatusFailed, nil, false, "rollback failed: operation failed"},
+		{"completed", envapi.DatabaseOperationStatusCompleted, nil, false, ""},
+		// --no-wait skips the polling, not a failure that is already known.
+		{"failed with --no-wait", envapi.DatabaseOperationStatusFailed, &backendError, true, "rollback failed: snapshot quota exceeded"},
+		{"completed with --no-wait", envapi.DatabaseOperationStatusCompleted, nil, true, ""},
+		// A pending operation is not polled with --no-wait, so no server is needed.
+		{"pending with --no-wait", envapi.DatabaseOperationStatusPending, nil, true, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			op := envapi.DatabaseOperation{OperationID: "op-1", Status: tc.status, Error: tc.errMsg}
+			// No server: a terminal operation must not be polled.
+			result := runShardOperation(context.Background(), nil, 0, "rollback",
+				func() (*envapi.DatabaseOperation, error) { return &op, nil },
+				tc.noWait, false)
+			got := ""
+			if result.Err != nil {
+				got = result.Err.Error()
+			}
+			if got != tc.wantErr {
+				t.Fatalf("got error %q, want %q", got, tc.wantErr)
+			}
+			if result.Operation == nil || result.Operation.OperationID != "op-1" {
+				t.Fatalf("expected the operation in the result, got %+v", result.Operation)
+			}
+		})
+	}
+}
+
+// When the server may have acted on the request, the error tells the user to
+// check for a running operation before trying again. Otherwise it does not.
+func TestRunShardOperation_InitiateFailureSuggestsCheckingOperations(t *testing.T) {
+	target := &envapi.TargetEnvironment{HumanID: "test-env"}
+	cases := []struct {
+		name        string
+		err         error
+		wantSuggest bool
+	}{
+		{"504 from proxy", &metahttp.HTTPError{StatusCode: http.StatusGatewayTimeout, MayHaveBeenProcessed: true}, true},
+		{"409 conflict", &metahttp.HTTPError{StatusCode: http.StatusConflict, Message: "cluster is busy"}, false},
+		{"error from elsewhere", errors.New("read: connection reset by peer"), true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			result := runShardOperation(context.Background(), target, 0, "rollback",
+				func() (*envapi.DatabaseOperation, error) { return nil, tc.err },
+				false, false)
+			cliErr, ok := clierrors.AsCLIError(result.Err)
+			if !ok {
+				t.Fatalf("expected a CLIError, got %v", result.Err)
+			}
+			gotSuggest := strings.Contains(cliErr.Suggestion, "metaplay database list-operations test-env")
+			if gotSuggest != tc.wantSuggest {
+				t.Fatalf("suggestion %q: got list-operations hint %v, want %v", cliErr.Suggestion, gotSuggest, tc.wantSuggest)
+			}
+		})
+	}
+}
+
+// A shard's details and suggestion can say that its operation may be running,
+// so they must reach the user with --all-shards and with --format=json.
+func TestShardResults_KeepDetailsAndSuggestion(t *testing.T) {
+	results := []shardOperationResult{
+		{ShardIndex: 0, Operation: &envapi.DatabaseOperation{OperationID: "op-0"}},
+		{ShardIndex: 1, Err: clierrors.New("Failed to rollback: gateway timeout").
+			WithDetails("The request may have reached the server").
+			WithSuggestion("Check with 'metaplay database list-operations test-env'")},
+	}
+	wantSuggestion := "Check with 'metaplay database list-operations test-env'"
+
+	t.Run("summary error", func(t *testing.T) {
+		cliErr, ok := clierrors.AsCLIError(aggregateShardResults("rollback", results))
+		if !ok {
+			t.Fatal("expected a CLIError")
+		}
+		joined := strings.Join(cliErr.Details, "\n")
+		for _, want := range []string{
+			"shard 1: Failed to rollback: gateway timeout",
+			"shard 1: The request may have reached the server",
+			"shard 1: " + wantSuggestion,
+		} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("details %q do not contain %q", joined, want)
+			}
+		}
+	})
+
+	t.Run("JSON", func(t *testing.T) {
+		stdout := os.Stdout
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.Stdout = writer
+		printErr := printShardResultsJSON("rollback", results)
+		os.Stdout = stdout
+		_ = writer.Close()
+		out, _ := io.ReadAll(reader)
+
+		if printErr == nil {
+			t.Fatal("expected an error for the failed shard")
+		}
+		var doc struct {
+			Results []struct {
+				ShardIndex int      `json:"shardIndex"`
+				Error      string   `json:"error"`
+				Details    []string `json:"details"`
+				Suggestion string   `json:"suggestion"`
+			} `json:"results"`
+		}
+		if err := json.Unmarshal(out, &doc); err != nil {
+			t.Fatalf("stdout is not one JSON document: %v\n%s", err, out)
+		}
+		failed := doc.Results[1]
+		if failed.Suggestion != wantSuggestion || len(failed.Details) != 1 {
+			t.Fatalf("shard 1 entry lost its details or suggestion: %+v", failed)
+		}
+	})
 }

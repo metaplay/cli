@@ -99,9 +99,11 @@ func (o *databaseSnapshotCreateOpts) Prepare(cmd *cobra.Command, args []string) 
 }
 
 func (o *databaseSnapshotCreateOpts) Run(cmd *cobra.Command) error {
+	redirectLogForJSON(o.flagFormat)
+
 	ctx := cmd.Context()
 
-	envConfig, targetEnv, caps, err := resolveEnvironmentForDatabaseOps(ctx, o.argEnvironment)
+	envConfig, targetEnv, caps, err := resolveEnvironmentForDatabaseOps(ctx, o.argEnvironment, true)
 	if err != nil {
 		return err
 	}
@@ -147,7 +149,7 @@ func (o *databaseSnapshotCreateOpts) Run(cmd *cobra.Command) error {
 	})
 
 	if o.flagFormat == databaseFormatJSON {
-		return printShardResultsJSON(results)
+		return printShardResultsJSON("snapshot create", results)
 	}
 
 	if err := aggregateShardResults("snapshot create", results); err != nil {
@@ -174,31 +176,28 @@ func formatShardList(indices []int) string {
 	return strings.Join(parts, ", ")
 }
 
-// printCreateResultsJSON emits the per-shard results as a JSON array. Shards
-// with errors report their error message string; shards that succeeded report
-// the final DatabaseOperation.
-func printShardResultsJSON(results []shardOperationResult) error {
+// printShardResultsJSON emits the per-shard results as a JSON array. Shards
+// with errors report their error message, details and suggestion; shards that
+// succeeded report the final DatabaseOperation.
+func printShardResultsJSON(operationDescription string, results []shardOperationResult) error {
 	type shardJSON struct {
 		ShardIndex int                       `json:"shardIndex"`
 		Error      string                    `json:"error,omitempty"`
+		Details    []string                  `json:"details,omitempty"`
+		Suggestion string                    `json:"suggestion,omitempty"`
 		Operation  *envapi.DatabaseOperation `json:"operation,omitempty"`
 	}
 	out := make([]shardJSON, len(results))
 	for i, r := range results {
 		entry := shardJSON{ShardIndex: r.ShardIndex, Operation: r.Operation}
 		if r.Err != nil {
-			entry.Error = r.Err.Error()
+			entry.Error, entry.Details, entry.Suggestion = describeError(r.Err)
 		}
 		out[i] = entry
 	}
 	if err := printDatabaseJSON(map[string]any{"results": out}); err != nil {
 		return err
 	}
-	// Still surface non-zero exit on any failure.
-	for _, r := range results {
-		if r.Err != nil {
-			return clierrors.New("One or more shards failed, see JSON output for details")
-		}
-	}
-	return nil
+	// Still exit non-zero on any failure, with the same error as in text mode.
+	return aggregateShardResults(operationDescription, results)
 }

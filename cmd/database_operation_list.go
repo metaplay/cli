@@ -63,7 +63,9 @@ func (o *databaseOperationListOpts) Prepare(cmd *cobra.Command, args []string) e
 }
 
 func (o *databaseOperationListOpts) Run(cmd *cobra.Command) error {
-	envConfig, targetEnv, _, err := resolveEnvironmentForDatabaseOps(cmd.Context(), o.argEnvironment)
+	redirectLogForJSON(o.flagFormat)
+
+	envConfig, targetEnv, _, err := resolveEnvironmentForDatabaseOps(cmd.Context(), o.argEnvironment, false)
 	if err != nil {
 		return err
 	}

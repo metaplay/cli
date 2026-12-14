@@ -78,29 +78,41 @@ func withoutUserinfo(u *neturl.URL) string {
 	return stripped.String()
 }
 
+// MayHaveBeenProcessed reports whether the server may have acted on a request
+// that failed with resp and err, so that sending it again could repeat its
+// effect. It is false only when the server cannot have acted: the request was
+// never sent, or the server refused it with a 4xx answer such as 429. A failure
+// of a redirect the request was answered with counts as processed: Go follows a
+// 301, 302 or 303 after a POST with a GET and reports the outcome of that hop.
+func MayHaveBeenProcessed(resp *resty.Response, err error) bool {
+	if resp == nil || resp.Request == nil || resp.Request.RawRequest == nil {
+		return false // The request was never built, so never sent.
+	}
+	if !isFromOriginalRequest(resp, err) {
+		return true
+	}
+	if err != nil {
+		return !isRequestNotSent(err)
+	}
+	status := resp.StatusCode()
+	return status < http.StatusBadRequest || status >= http.StatusInternalServerError
+}
+
 // isRetryableError is the default retry condition. A request with a safe method
 // (GET, HEAD, OPTIONS) is retried on any transient failure. Any other request may
-// change something on the server, and after a 5xx or a lost response the server
-// may already have done it, so it is retried only when the server cannot have
-// acted: the request was never sent, or the server answered 429. Either must
-// come from the request itself, not from a redirect it was answered with.
+// change something on the server, so it is retried only when the server cannot
+// have acted on it (see MayHaveBeenProcessed).
 func isRetryableError(resp *resty.Response, err error) bool {
-	if !isTransientError(resp, err) {
+	if !isTransientError(resp, err) || resp == nil {
 		return false
 	}
-	if resp != nil && resp.Request != nil {
+	if resp.Request != nil {
 		switch resp.Request.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 			return true
 		}
 	}
-	if !isFromOriginalRequest(resp, err) {
-		return false
-	}
-	if err != nil {
-		return isRequestNotSent(err)
-	}
-	return resp.StatusCode() == http.StatusTooManyRequests
+	return !MayHaveBeenProcessed(resp, err)
 }
 
 // WithRepeatableRetries returns a copy of client that retries every request on

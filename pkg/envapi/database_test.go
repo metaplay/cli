@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -511,5 +512,76 @@ func TestIsTerminal(t *testing.T) {
 		if got := op.IsTerminal(); got != c.want {
 			t.Errorf("status %q: IsTerminal() = %v, want %v", c.status, got, c.want)
 		}
+	}
+}
+
+// The requests that start an operation must not be retried after an answer that
+// the server may have acted on (here a 504 from a proxy): a retry could start the
+// operation a second time.
+func TestOperationStartingRequests_AreNotRetriedAfter5xx(t *testing.T) {
+	cases := []struct {
+		name string
+		call func(target *TargetEnvironment) error
+	}{
+		{"CreateDatabaseSnapshot", func(target *TargetEnvironment) error {
+			_, err := target.CreateDatabaseSnapshot(&CreateDatabaseSnapshotRequest{ShardIndex: 0})
+			return err
+		}},
+		{"DeleteDatabaseSnapshot", func(target *TargetEnvironment) error {
+			_, err := target.DeleteDatabaseSnapshot("snap-1")
+			return err
+		}},
+		{"RollbackDatabase", func(target *TargetEnvironment) error {
+			_, err := target.RollbackDatabase(&RollbackDatabaseRequest{ShardIndex: 0, TargetTime: time.Now().UTC()})
+			return err
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				w.WriteHeader(http.StatusGatewayTimeout)
+			}))
+			defer server.Close()
+
+			err := tc.call(newTestTargetEnvironment(server.URL))
+			var httpErr *metahttp.HTTPError
+			if !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusGatewayTimeout {
+				t.Fatalf("expected 504 HTTPError, got %v", err)
+			}
+			if got := requests.Load(); got != 1 {
+				t.Fatalf("expected exactly 1 request, got %d", got)
+			}
+		})
+	}
+}
+
+// A 429 means the server did not act, so the request that starts an operation is
+// retried.
+func TestOperationStartingRequests_AreRetriedAfter429(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if requests.Add(1) == 1 {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"operationId":"rollback:op-1","status":"in-progress"}`))
+	}))
+	defer server.Close()
+
+	target := newTestTargetEnvironment(server.URL)
+	target.StackApiClient.Resty.SetRetryWaitTime(time.Millisecond).SetRetryMaxWaitTime(time.Millisecond)
+	op, err := target.RollbackDatabase(&RollbackDatabaseRequest{ShardIndex: 0, TargetTime: time.Now().UTC()})
+	if err != nil {
+		t.Fatalf("expected success after retry, got %v", err)
+	}
+	if op.OperationID != "rollback:op-1" {
+		t.Fatalf("unexpected operation %+v", op)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("expected 2 requests, got %d", got)
 	}
 }

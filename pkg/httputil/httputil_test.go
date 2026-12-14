@@ -153,3 +153,35 @@ func TestRetryClient_DoesNotResendPostAfterARedirectFails(t *testing.T) {
 		})
 	}
 }
+
+func TestMayHaveBeenProcessed(t *testing.T) {
+	dialErr := &url.Error{Op: "Post", URL: "https://x", Err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}}
+	resetErr := &url.Error{Op: "Post", URL: "https://x", Err: &net.OpError{Op: "read", Net: "tcp", Err: errors.New("connection reset by peer")}}
+	redirectDialErr := &url.Error{Op: "Post", URL: "https://elsewhere/next", Err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}}
+	sent := &resty.Request{Method: http.MethodPost, RawRequest: httptest.NewRequest(http.MethodPost, "https://x", nil)}
+	answered := func(status int, from string) *resty.Response {
+		return &resty.Response{Request: sent, RawResponse: &http.Response{StatusCode: status, Request: httptest.NewRequest(http.MethodGet, from, nil)}}
+	}
+
+	cases := []struct {
+		name string
+		resp *resty.Response
+		err  error
+		want bool
+	}{
+		{"never built", nil, errors.New("invalid body"), false},
+		{"connection could not be opened", &resty.Response{Request: sent}, dialErr, false},
+		{"connection reset after sending", &resty.Response{Request: sent}, resetErr, true},
+		{"redirect target could not be reached", &resty.Response{Request: sent}, redirectDialErr, true},
+		{"409", answered(http.StatusConflict, "https://x"), nil, false},
+		{"429", answered(http.StatusTooManyRequests, "https://x"), nil, false},
+		{"500", answered(http.StatusInternalServerError, "https://x"), nil, true},
+		{"504", answered(http.StatusGatewayTimeout, "https://x"), nil, true},
+		{"429 from a redirect target", answered(http.StatusTooManyRequests, "https://elsewhere/next"), nil, true},
+	}
+	for _, tc := range cases {
+		if got := MayHaveBeenProcessed(tc.resp, tc.err); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
