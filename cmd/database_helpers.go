@@ -533,7 +533,8 @@ type shardOperationResult struct {
 // runShardOperation initiates a mutating database operation (via the
 // provided initiate func) on one shard, logs the accepted operation id, and
 // unless noWait is true, polls the operation until it reaches a terminal
-// state. operationDescription is used in user-visible messages ("snapshot
+// state. An operation that has failed is returned as an error, also with noWait
+// when the initiating response already shows the failure. operationDescription is used in user-visible messages ("snapshot
 // create", "snapshot delete", "rollback database"). multiShard controls
 // whether per-shard log lines are prefixed with "[shard N]".
 func runShardOperation(
@@ -559,6 +560,11 @@ func runShardOperation(
 				operationDescription, target.HumanID))
 		}
 		return shardOperationResult{ShardIndex: shardIndex, Err: mapped}
+	}
+	// The response can already show the operation as failed. Report that also
+	// with noWait, which skips the polling but not a failure that is already known.
+	if err := operationFailedError(op, prefix+operationDescription); err != nil {
+		return shardOperationResult{ShardIndex: shardIndex, Operation: op, Err: err}
 	}
 	log.Info().Msgf("%s%s %s accepted (op: %s)",
 		prefix,

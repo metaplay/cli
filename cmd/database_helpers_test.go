@@ -525,8 +525,11 @@ func TestRunShardOperation_TerminalOnInitiate(t *testing.T) {
 		{"failed", envapi.DatabaseOperationStatusFailed, &backendError, false, "rollback failed: snapshot quota exceeded"},
 		{"failed without message", envapi.DatabaseOperationStatusFailed, nil, false, "rollback failed: operation failed"},
 		{"completed", envapi.DatabaseOperationStatusCompleted, nil, false, ""},
-		// --no-wait reports only that the request was accepted.
-		{"failed with --no-wait", envapi.DatabaseOperationStatusFailed, &backendError, true, ""},
+		// --no-wait skips the polling, not a failure that is already known.
+		{"failed with --no-wait", envapi.DatabaseOperationStatusFailed, &backendError, true, "rollback failed: snapshot quota exceeded"},
+		{"completed with --no-wait", envapi.DatabaseOperationStatusCompleted, nil, true, ""},
+		// A pending operation is not polled with --no-wait, so no server is needed.
+		{"pending with --no-wait", envapi.DatabaseOperationStatusPending, nil, true, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
