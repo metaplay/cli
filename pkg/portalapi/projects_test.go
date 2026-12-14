@@ -108,3 +108,45 @@ func TestEnvironmentWireUUIDs(t *testing.T) {
 		}
 	}
 }
+
+func TestFetchUserOrgsAndProjectsUUIDs(t *testing.T) {
+	const orgID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	const projectID = "22222222-2222-4222-8222-222222222222"
+	const zero = "00000000-0000-0000-0000-000000000000"
+	for _, tc := range []struct {
+		name, org, project, wantOrg, wantProject string
+	}{
+		{"both", strings.ToUpper(orgID), projectID, orgID, projectID},
+		{"legacy", "", "", "", ""},
+		{"organization only", orgID, "", orgID, ""},
+		{"project only", "", projectID, "", projectID},
+		{"explicit zero", zero, zero, zero, zero},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := projectListJSON
+			if tc.org != "" {
+				body = strings.Replace(body, `"role"`, `"organizationUuid":"`+tc.org+`","role"`, 1)
+			}
+			if tc.project != "" {
+				body = strings.Replace(body, `"tier"`, `"projectUuid":"`+tc.project+`","tier"`, 1)
+			}
+			c := environmentClient(t, func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, body) })
+			orgs, err := c.FetchUserOrgsAndProjects()
+			if err != nil || len(orgs) != 2 || len(orgs[0].Projects) != 1 || orgs[0].UUID != tc.wantOrg || orgs[1].UUID != "" || orgs[0].Projects[0].UUID != tc.wantProject || orgs[0].Projects[0].HumanID != "blue-game" {
+				t.Fatalf("got %+v, %v", orgs, err)
+			}
+		})
+	}
+}
+
+func TestFetchUserOrgsAndProjectsInvalidUUIDs(t *testing.T) {
+	for field, before := range map[string]string{"organizationUuid": `"role"`, "projectUuid": `"tier"`} {
+		for _, value := range []string{`null`, `""`, `"bad"`, `"22222222222242228222222222222222"`, `"22222222-2222-9222-8222-222222222222"`} {
+			body := strings.Replace(projectListJSON, before, `"`+field+`":`+value+","+before, 1)
+			c := environmentClient(t, func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, body) })
+			if _, err := c.FetchUserOrgsAndProjects(); err == nil {
+				t.Errorf("accepted %s = %s", field, value)
+			}
+		}
+	}
+}

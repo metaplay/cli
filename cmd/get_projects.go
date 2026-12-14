@@ -12,14 +12,15 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rs/zerolog/log"
+	"github.com/spf13/cobra"
+
 	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/internal/tui"
 	"github.com/metaplay/cli/pkg/auth"
 	"github.com/metaplay/cli/pkg/metaproj"
 	"github.com/metaplay/cli/pkg/portalapi"
 	"github.com/metaplay/cli/pkg/styles"
-	"github.com/rs/zerolog/log"
-	"github.com/spf13/cobra"
 )
 
 type getProjectsOpts struct {
@@ -29,15 +30,17 @@ type getProjectsOpts struct {
 // orgListItem is one organization and its projects in the JSON output. The CLI
 // owns this shape, so portal API changes do not change what scripts and agents read.
 type orgListItem struct {
-	Organization string            `json:"organization"`
-	Role         string            `json:"role"`
-	Projects     []projectListItem `json:"projects"`
+	Organization     string            `json:"organization"`
+	OrganizationUUID string            `json:"organizationUuid,omitempty"`
+	Role             string            `json:"role"`
+	Projects         []projectListItem `json:"projects"`
 }
 
 type projectListItem struct {
-	ProjectID string `json:"projectId"`
-	Name      string `json:"name"`
-	Tier      string `json:"tier"`
+	ProjectID   string `json:"projectId"`
+	ProjectUUID string `json:"projectUuid,omitempty"`
+	Name        string `json:"name"`
+	Tier        string `json:"tier"`
 }
 
 func init() {
@@ -52,6 +55,9 @@ func init() {
 
 			The project ID is what 'projectID' in metaplay-project.yaml refers to. When run in a
 			project directory, the text output marks that project with '*'.
+
+			With '--format=json', the output also includes 'organizationUuid' and 'projectUuid'
+			when the portal provides them. 'projectId' remains the human-readable ID.
 
 			You must be logged in to the Metaplay portal (use 'metaplay auth login').
 
@@ -82,9 +88,12 @@ func (o *getProjectsOpts) Prepare(cmd *cobra.Command, args []string) error {
 }
 
 func (o *getProjectsOpts) Run(cmd *cobra.Command) error {
-	// JSON is parsed from stdout, so the log (login prompts, --verbose output)
-	// goes to stderr, and the JSON is written without the logger's decorations.
+	// Keep stdout clear of login prompts and diagnostics even on a terminal.
 	if o.flagFormat == "json" {
+		defer tui.SetInteractiveMode(tui.IsInteractiveMode())
+		tui.SetInteractiveMode(false)
+		previous := log.Logger
+		defer func() { log.Logger = previous }()
 		log.Logger = stderrLogger
 	}
 
@@ -204,12 +213,18 @@ func orgListItems(orgs []portalapi.OrganizationWithProjects) []orgListItem {
 		projects := []projectListItem{}
 		for _, project := range org.Projects {
 			projects = append(projects, projectListItem{
-				ProjectID: project.HumanID,
-				Name:      project.Name,
-				Tier:      string(project.Type),
+				ProjectID:   project.HumanID,
+				ProjectUUID: project.UUID,
+				Name:        project.Name,
+				Tier:        string(project.Type),
 			})
 		}
-		items = append(items, orgListItem{Organization: org.Name, Role: org.Role, Projects: projects})
+		items = append(items, orgListItem{
+			Organization:     org.Name,
+			OrganizationUUID: org.UUID,
+			Role:             org.Role,
+			Projects:         projects,
+		})
 	}
 	return items
 }

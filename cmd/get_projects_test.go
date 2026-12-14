@@ -10,13 +10,20 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/zalando/go-keyring"
 
 	clierrors "github.com/metaplay/cli/internal/errors"
+	"github.com/metaplay/cli/internal/tui"
 	"github.com/metaplay/cli/pkg/auth"
 	"github.com/metaplay/cli/pkg/common"
 	"github.com/metaplay/cli/pkg/portalapi"
@@ -102,6 +109,7 @@ func TestFindCurrentProjectID_ErrorsOnlyForExplicitPath(t *testing.T) {
 // The project in metaplay-project.yaml is marked, and only that one.
 func TestProjectsTable_MarksCurrentProject(t *testing.T) {
 	projects := testOrgs()[1].Projects
+	projects[1].UUID = "22222222-2222-4222-8222-222222222222"
 
 	rows, marked := projectsTable(projects, "fancy-gorgeous-bear")
 	want := [][]string{
@@ -163,6 +171,113 @@ func TestRenderTextTable_AlignsNonASCII(t *testing.T) {
 	}
 	if !reflect.DeepEqual(lines, want) {
 		t.Errorf("lines = %q\nwant    %q", lines, want)
+	}
+}
+
+func TestGetProjects_JSONRequiresLoginWithoutPrompting(t *testing.T) {
+	t.Chdir(t.TempDir())
+	provider := useAuthProviderAt(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request while signed out: %s %s", r.Method, r.RequestURI)
+	})
+	previous := common.PortalBaseURL
+	common.PortalBaseURL = strings.TrimSuffix(provider.TokenEndpoint, "/oauth2/token")
+	defer func() { common.PortalBaseURL = previous }()
+	defer tui.SetInteractiveMode(tui.IsInteractiveMode())
+	tui.SetInteractiveMode(true)
+
+	var stdout bytes.Buffer
+	command := &cobra.Command{}
+	command.SetContext(t.Context())
+	command.SetOut(&stdout)
+	err := (&getProjectsOpts{flagFormat: "json"}).Run(command)
+	if e, ok := clierrors.AsCLIError(err); !ok || e.Message != "Login required" || !strings.Contains(e.Suggestion, provider.LoginCommand()) {
+		t.Fatalf("expected login instructions, got %v", err)
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("unexpected stdout: %q", stdout.String())
+	}
+	if !tui.IsInteractiveMode() {
+		t.Error("interactive mode was not restored")
+	}
+}
+
+func runGetProjectsCLI(t *testing.T) {
+	t.Helper()
+	keyring.MockInit()
+	provider, err := auth.NewDefaultAuthProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	logIn(t, provider, time.Now().Add(time.Hour))
+	os.Args = []string{"metaplay", "get", "projects", "--format=json", "--verbose", "--skip-version-check"}
+	ExecuteContext(t.Context())
+	os.Exit(0)
+}
+
+// Run the registered command in a child process because command errors call os.Exit.
+func TestGetProjects_JSONOutsideProject(t *testing.T) {
+	const child = "METAPLAY_TEST_GET_PROJECTS"
+	if os.Getenv(child) == "1" {
+		runGetProjectsCLI(t)
+		return
+	}
+
+	useAuthProvider(t, time.Now().Add(time.Hour))
+	const response = `{"organizations":[
+			{"name":"Zulu","organizationUuid":"33333333-3333-4333-8333-333333333333","role":"admin","projects":[]},
+			{"name":"Acme","organizationUuid":"11111111-1111-4111-8111-111111111111","role":"member","projects":[
+				{"projectId":"blue-game","projectUuid":"22222222-2222-4222-8222-222222222222","name":"Demo","tier":"pre-launch","future":1}
+			]}
+		]}`
+	const want = `[{"organization":"Acme","organizationUuid":"11111111-1111-4111-8111-111111111111","role":"member","projects":[` +
+		`{"projectId":"blue-game","projectUuid":"22222222-2222-4222-8222-222222222222","name":"Demo","tier":"pre-launch"}]},` +
+		`{"organization":"Zulu","organizationUuid":"33333333-3333-4333-8333-333333333333","role":"admin","projects":[]}]`
+	for _, tc := range []struct {
+		name                      string
+		status                    int
+		body, wantJSON, wantError string
+	}{
+		{"visible projects", 200, response, want, ""},
+		{"older portal", 200, `{"organizations":[{"name":"Acme","role":"member","projects":[{"projectId":"blue-game","name":"Demo","tier":"free"}]}]}`,
+			`[{"organization":"Acme","role":"member","projects":[{"projectId":"blue-game","name":"Demo","tier":"free"}]}]`, ""},
+		{"no organizations", 200, `{"organizations":[]}`, "", "No accessible organizations found"},
+		{"restricted", 403, `{"code":"FORBIDDEN","message":"Denied"}`, "", "403"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if r.Method != "GET" || r.RequestURI != "/api/cli/v1/projects" || r.Header.Get("Authorization") == "" {
+					t.Errorf("expected authenticated project listing, got %s %s", r.Method, r.RequestURI)
+				}
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+
+			cli := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestGetProjects_JSONOutsideProject$")
+			cli.Dir = t.TempDir()
+			cli.Env = append(os.Environ(), child+"=1", common.PortalBaseURLEnvVar+"="+server.URL)
+			var stderr bytes.Buffer
+			cli.Stderr = &stderr
+			stdout, err := cli.Output()
+			if requests.Load() != 1 || !strings.Contains(stderr.String(), server.URL) {
+				t.Fatalf("expected one request and portal diagnostic, got %d requests: %v\n%s\n%s", requests.Load(), err, stdout, stderr.String())
+			}
+			if tc.wantError != "" {
+				if cli.ProcessState.ExitCode() != 1 || len(stdout) != 0 || !strings.Contains(stderr.String(), tc.wantError) {
+					t.Fatalf("expected exit 1 and %q on stderr, got %v, stdout %q, stderr %q", tc.wantError, err, stdout, stderr.String())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("get projects: %v\n%s", err, stderr.String())
+			}
+			var compact bytes.Buffer
+			if err := json.Compact(&compact, stdout); err != nil || compact.String() != tc.wantJSON {
+				t.Errorf("json = %s\nwant   %s", stdout, tc.wantJSON)
+			}
+		})
 	}
 }
 

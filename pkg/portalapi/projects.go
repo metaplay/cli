@@ -11,9 +11,43 @@ import (
 	"sigs.k8s.io/json"
 )
 
+// Older Portals omit discovery UUIDs. Track presence separately because the
+// generated UUID fields decode both omission and a valid all-zero UUID alike.
+type projectList struct {
+	ListProjectsResponse
+	fields struct {
+		Organizations []struct {
+			HasUUID  discoveryUUIDPresent `json:"organizationUuid"`
+			Projects []struct {
+				HasUUID discoveryUUIDPresent `json:"projectUuid"`
+			} `json:"projects"`
+		} `json:"organizations"`
+	}
+}
+
+type discoveryUUIDPresent bool
+
+// UnmarshalJSON validates the wire format before the generated model normalizes it.
+func (present *discoveryUUIDPresent) UnmarshalJSON(data []byte) error {
+	var value string
+	if err := json.UnmarshalCaseSensitivePreserveInts(data, &value); err != nil || !cliUUIDPattern.MatchString(value) {
+		return fmt.Errorf("invalid discovery UUID")
+	}
+	*present = true
+	return nil
+}
+
+// UnmarshalJSON records which UUIDs the Portal supplied alongside the typed response.
+func (list *projectList) UnmarshalJSON(data []byte) error {
+	if err := json.UnmarshalCaseSensitivePreserveInts(data, &list.fields); err != nil {
+		return err
+	}
+	return json.UnmarshalCaseSensitivePreserveInts(data, &list.ListProjectsResponse)
+}
+
 // FetchUserOrgsAndProjects lists visible projects grouped by organization.
 func (c *Client) FetchUserOrgsAndProjects() ([]OrganizationWithProjects, error) {
-	result, err := cliGet[ListProjectsResponse](c, "/api/cli/v1/projects")
+	result, err := cliGet[projectList](c, "/api/cli/v1/projects")
 	if err != nil {
 		return nil, fmt.Errorf("list projects: %w", err)
 	}
@@ -26,6 +60,7 @@ func (c *Client) FetchUserOrgsAndProjects() ([]OrganizationWithProjects, error) 
 		if org.Name == "" || org.Role == "" || org.Projects == nil {
 			return nil, fmt.Errorf("missing required field in organizations[%d]", i)
 		}
+		fields := result.fields.Organizations[i]
 		projects := make([]ProjectInfo, len(org.Projects))
 		for j, p := range org.Projects {
 			if p.ProjectId == "" || p.Name == "" || p.Tier == "" {
@@ -36,8 +71,14 @@ func (c *Client) FetchUserOrgsAndProjects() ([]OrganizationWithProjects, error) 
 			}
 			seen[p.ProjectId] = true
 			projects[j] = ProjectInfo{HumanID: p.ProjectId, Name: p.Name, Type: ProjectTier(p.Tier)}
+			if fields.Projects[j].HasUUID {
+				projects[j].UUID = p.ProjectUuid.String()
+			}
 		}
 		orgs[i] = OrganizationWithProjects{Name: org.Name, Role: org.Role, Projects: projects}
+		if fields.HasUUID {
+			orgs[i].UUID = org.OrganizationUuid.String()
+		}
 	}
 	return orgs, nil
 }
