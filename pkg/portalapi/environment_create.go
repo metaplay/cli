@@ -1,0 +1,154 @@
+/*
+ * Copyright Metaplay. Licensed under the Apache-2.0 license.
+ */
+
+package portalapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"unicode/utf8"
+
+	kjson "sigs.k8s.io/json"
+)
+
+// ErrEnvironmentCreationUncertain means creation may have succeeded. Check
+// project status before considering another request.
+var ErrEnvironmentCreationUncertain = errors.New("could not confirm environment creation")
+
+// CreateProjectEnvironment submits one request and returns the acceptance receipt.
+func (c *Client) CreateProjectEnvironment(ctx context.Context, projectUUID string, request CreateProjectEnvironmentJSONRequestBody) (*CreateProjectEnvironmentResponse, error) {
+	if !IsValidUUID(projectUUID) {
+		return nil, errors.New("invalid project UUID")
+	}
+	if n := utf8.RuneCountInString(request.Name); n < 2 || n > 50 || request.OptionId == "" ||
+		!utf8.ValidString(request.Name) || !utf8.ValidString(request.OptionId) {
+		return nil, errors.New("invalid environment name or creation option")
+	}
+	payload, err := json.Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	endpoint := c.httpClient.BaseURL + "/api/cli/v1/projects/" + projectUUID + "/environments"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return nil, errors.New("invalid Portal endpoint")
+	}
+	req.GetBody = nil // Never replay the creation payload.
+	status, body, err := c.environmentRequestOnce(req)
+	if err != nil {
+		return nil, ErrEnvironmentCreationUncertain
+	}
+	if status != http.StatusAccepted {
+		return nil, creationResponseError(status, endpoint, body)
+	}
+	var receipt CreateProjectEnvironmentResponse
+	var wire struct {
+		UUID string `json:"environmentUuid"`
+	}
+	duplicates, err := kjson.UnmarshalStrict(body, &receipt, kjson.DisallowDuplicateFields)
+	if err != nil || len(duplicates) != 0 || !utf8.Valid(body) ||
+		kjson.UnmarshalCaseSensitivePreserveInts(body, &wire) != nil || !IsValidUUID(wire.UUID) ||
+		receipt.Status != CreateProjectEnvironmentResponseStatusAccepted ||
+		strings.TrimSpace(receipt.EnvironmentId) == "" || strings.TrimSpace(receipt.PortalUrl) == "" ||
+		receipt.Name != request.Name {
+		return nil, ErrEnvironmentCreationUncertain
+	}
+	return &receipt, nil
+}
+
+// A refusal establishes that creation did not start only when both the
+// status and code match the creation endpoint's contract.
+var creationRefusals = map[string]int{
+	"INVALID_REQUEST":                 http.StatusBadRequest,
+	"UNAUTHORIZED":                    http.StatusUnauthorized,
+	"FORBIDDEN":                       http.StatusForbidden,
+	"AGREEMENT_REQUIRED":              http.StatusForbidden,
+	"PROJECT_ADMIN_REQUIRED":          http.StatusForbidden,
+	"FREE_ORGANIZATION_ROLE_REQUIRED": http.StatusForbidden,
+	"FREE_VERIFICATION_REQUIRED":      http.StatusForbidden,
+	"PROJECT_NOT_FOUND":               http.StatusNotFound,
+	"ACCOUNT_CONFLICT":                http.StatusConflict,
+	"CREATION_OPTION_UNAVAILABLE":     http.StatusConflict,
+	"ENVIRONMENT_NAME_TAKEN":          http.StatusConflict,
+	"FREE_SHARED_CAPACITY":            http.StatusConflict,
+	"FREE_USER_QUOTA":                 http.StatusConflict,
+	"FREE_PROVISIONING_REFUSED":       http.StatusBadGateway,
+	"PROVISIONING_UNAVAILABLE":        http.StatusServiceUnavailable,
+	"FREE_TEMPORARILY_UNAVAILABLE":    http.StatusServiceUnavailable,
+}
+
+func creationResponseError(status int, endpoint string, body []byte) error {
+	var refusal CliError
+	if duplicates, err := kjson.UnmarshalStrict(body, &refusal, kjson.DisallowDuplicateFields); err != nil || len(duplicates) != 0 || !utf8.Valid(body) {
+		return ErrEnvironmentCreationUncertain
+	}
+	err := cliMethodResponseError(http.MethodPost, status, endpoint, body)
+	apiErr, ok := errors.AsType[*CLIAPIError](err)
+	if !ok {
+		return ErrEnvironmentCreationUncertain
+	}
+	if creationRefusals[apiErr.Code] == status {
+		return apiErr
+	}
+	apiErr.HTTPError.MayHaveBeenProcessed = true
+	return fmt.Errorf("%w: %w", ErrEnvironmentCreationUncertain, apiErr)
+}
+
+// ReconcileProjectEnvironmentStatus reads project status once after an uncertain creation.
+func (c *Client) ReconcileProjectEnvironmentStatus(ctx context.Context, projectUUID string) (*GetProjectEnvironmentStatusResponse, error) {
+	if !IsValidUUID(projectUUID) {
+		return nil, errors.New("invalid project UUID")
+	}
+	endpoint := c.httpClient.BaseURL + "/api/cli/v1/projects/" + projectUUID + "/environment-status"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, errors.New("invalid Portal endpoint")
+	}
+	status, body, err := c.environmentRequestOnce(req)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, cliResponseError(status, endpoint, body)
+	}
+	var result projectStatus
+	if result.UnmarshalJSON(body) != nil {
+		return nil, errors.New("invalid project status from Portal")
+	}
+	return result.forProject(projectUUID)
+}
+
+// Use the configured transport and headers without Resty's retries or logging.
+// Redirect policy is local to this request.
+func (c *Client) environmentRequestOnce(req *http.Request) (int, []byte, error) {
+	config := c.httpClient.Resty
+	req.Header = config.Header.Clone()
+	req.Header.Set("Authorization", "Bearer "+config.Token)
+	if req.Method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	client := *config.GetClient()
+	// A reused connection can cause net/http to retry a GET on disconnect.
+	if transport, ok := client.Transport.(*http.Transport); ok {
+		client.Transport = transport.Clone()
+		defer client.CloseIdleConnections()
+	}
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, errors.New("request to Portal failed")
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return 0, nil, errors.New("failed to read Portal response")
+	}
+	return resp.StatusCode, body, nil
+}

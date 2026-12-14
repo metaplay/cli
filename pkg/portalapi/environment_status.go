@@ -21,6 +21,10 @@ func (c *Client) GetProjectEnvironmentStatus(projectUUID string) (*GetProjectEnv
 	if err != nil {
 		return nil, err
 	}
+	return result.forProject(projectUUID)
+}
+
+func (result *projectStatus) forProject(projectUUID string) (*GetProjectEnvironmentStatusResponse, error) {
 	if !strings.EqualFold(result.ProjectUuid.String(), projectUUID) {
 		return nil, fmt.Errorf("unexpected project UUID in Portal response")
 	}

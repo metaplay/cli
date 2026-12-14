@@ -39,7 +39,7 @@ func TestEnvironmentCommandProcess(t *testing.T) {
 		}
 		logIn(t, provider, time.Now().Add(time.Hour))
 	}
-	os.Args = append([]string{"metaplay", "--skip-version-check", "--color=no", "get"}, os.Args[slices.Index(os.Args, "--")+1:]...)
+	os.Args = append([]string{"metaplay", "--skip-version-check", "--color=no"}, os.Args[slices.Index(os.Args, "--")+1:]...)
 	ExecuteContext(t.Context())
 	os.Exit(0)
 }
@@ -69,7 +69,6 @@ type commandFixture struct {
 
 func runEnvironmentCommand(t *testing.T, args string, replies map[string]commandFixture, exit int, signedOut bool) string {
 	t.Helper()
-	useAuthProvider(t, time.Now().Add(time.Hour))
 	var mu sync.Mutex
 	calls := make(map[string]int)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -95,13 +94,27 @@ func runEnvironmentCommand(t *testing.T, args string, replies map[string]command
 		_, _ = io.WriteString(w, response.body)
 	}))
 	defer server.Close()
+	stdout := executeEnvironmentCommand(t, server.URL, "get "+args, exit, signedOut)
+	mu.Lock()
+	defer mu.Unlock()
+	for path := range replies {
+		if calls[path] != 1 {
+			t.Errorf("%s requested %d times", path, calls[path])
+		}
+	}
+	return stdout
+}
+
+func executeEnvironmentCommand(t *testing.T, portalURL, args string, exit int, signedOut bool) string {
+	t.Helper()
+	useAuthProvider(t, time.Now().Add(time.Hour))
 	mode := "signed-in"
 	if signedOut {
 		mode = "signed-out"
 	}
 	cli := exec.CommandContext(t.Context(), os.Args[0], append([]string{"-test.run=^TestEnvironmentCommandProcess$", "--"}, strings.Fields(args)...)...)
 	cli.Dir = t.TempDir()
-	cli.Env = append(os.Environ(), "METAPLAY_TEST_ENV_COMMAND="+mode, common.PortalBaseURLEnvVar+"="+server.URL, "METAPLAYCLI_STACKAPI_BASEURL="+server.URL)
+	cli.Env = append(os.Environ(), "METAPLAY_TEST_ENV_COMMAND="+mode, common.PortalBaseURLEnvVar+"="+portalURL, "METAPLAYCLI_STACKAPI_BASEURL="+portalURL)
 	var stderr bytes.Buffer
 	cli.Stderr = &stderr
 	stdout, err := cli.Output()
@@ -111,18 +124,18 @@ func runEnvironmentCommand(t *testing.T, args string, replies map[string]command
 	if strings.Contains(stderr.String(), "private-value") {
 		t.Error("sensitive value in diagnostics")
 	}
-	if stderr.Len() == 0 || (exit != 2 && !strings.Contains(stderr.String(), server.URL)) {
+	if stderr.Len() == 0 || (exit != 2 && !strings.Contains(stderr.String(), portalURL)) {
 		t.Errorf("missing portal diagnostic: %s", stderr.String())
+	}
+	if strings.Contains(args, "--format=json") {
+		for _, prompt := range []string{"[y/N]", "Enter to cancel", "Choose a number"} {
+			if strings.Contains(stderr.String(), prompt) {
+				t.Errorf("unexpected prompt: %s", stderr.String())
+			}
+		}
 	}
 	if entries, err := os.ReadDir(cli.Dir); err != nil || len(entries) > 0 {
 		t.Errorf("command changed working directory: %v, %v", entries, err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	for path := range replies {
-		if calls[path] != 1 {
-			t.Errorf("%s requested %d times", path, calls[path])
-		}
 	}
 	return string(stdout)
 }

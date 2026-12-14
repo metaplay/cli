@@ -23,9 +23,14 @@ import (
 	"github.com/metaplay/cli/pkg/portalapi"
 )
 
+type environmentCommandFlags struct {
+	flagProjectUUID, flagProjectID, flagFormat string
+}
+
 type getEnvironmentOpts struct {
-	flagProjectUUID, flagProjectID, argTarget, flagFormat string
-	flagAvailable, flagDetails                            bool
+	environmentCommandFlags
+	argTarget                  string
+	flagAvailable, flagDetails bool
 }
 
 func init() {
@@ -51,13 +56,19 @@ func init() {
   `),
 		Run: runCommand(&o),
 	}
+	o.register(cmd)
+	flags := cmd.Flags()
+	flags.BoolVar(&o.flagAvailable, "available", false, "Show available capacity and blockers instead of existing environments")
+	flags.BoolVar(&o.flagDetails, "details", false, "Read additional infrastructure data from the target stack")
+	getCmd.AddCommand(cmd)
+}
+
+func (o *environmentCommandFlags) register(cmd *cobra.Command) {
 	flags := cmd.Flags()
 	flags.Func("project-uuid", "Project `UUID` from get projects --format=json", environmentSelector(&o.flagProjectUUID))
 	flags.FuncP("project", "p", "Project directory `path` containing metaplay-project.yaml", environmentSelector(&flagProjectConfigPath))
 	flags.Func("project-id", "Human-readable project `ID`", environmentSelector(&o.flagProjectID))
 	flags.StringVar(&o.flagFormat, "format", "text", "Output format (text or json)")
-	flags.BoolVar(&o.flagAvailable, "available", false, "Show available capacity and blockers instead of existing environments")
-	flags.BoolVar(&o.flagDetails, "details", false, "Read additional infrastructure data from the target stack")
 	// Cobra reports invalid flags before Prepare, possibly before parsing --format.
 	cmd.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		if o.flagFormat == "json" || environmentJSONRequested(os.Args[1:]) {
@@ -65,17 +76,16 @@ func init() {
 		}
 		return err
 	})
-	getCmd.AddCommand(cmd)
 }
 
 // Catch conflicting repetitions before the flag parser can overwrite a selector.
 func environmentSelector(dst *string) func(string) error {
 	return func(value string) error {
 		if strings.TrimSpace(value) == "" || strings.HasPrefix(value, "--") {
-			return errors.New("missing project selector")
+			return errors.New("missing flag value")
 		}
 		if *dst != "" && *dst != value {
-			return errors.New("conflicting project selectors")
+			return errors.New("conflicting flag values")
 		}
 		*dst = value
 		return nil
@@ -99,8 +109,8 @@ func (o *getEnvironmentOpts) Prepare(cmd *cobra.Command, args []string) error {
 	usage := func(message string) error {
 		return reportEnvironmentError(cmd, o.flagFormat, clierrors.NewUsageError(message))
 	}
-	if o.flagFormat != "text" && o.flagFormat != "json" {
-		return usage("Use --format=text or --format=json")
+	if err := o.validate(cmd); err != nil {
+		return err
 	}
 	if len(args) > 1 || (len(args) == 1 && strings.TrimSpace(args[0]) == "") {
 		return usage("Specify at most one non-empty environment target")
@@ -114,6 +124,16 @@ func (o *getEnvironmentOpts) Prepare(cmd *cobra.Command, args []string) error {
 	if o.flagDetails && o.argTarget == "" {
 		return usage("--details requires one environment target")
 	}
+	return nil
+}
+
+func (o *environmentCommandFlags) validate(cmd *cobra.Command) error {
+	usage := func(message string) error {
+		return reportEnvironmentError(cmd, o.flagFormat, clierrors.NewUsageError(message))
+	}
+	if o.flagFormat != "text" && o.flagFormat != "json" {
+		return usage("Use --format=text or --format=json")
+	}
 	if cmd.Flags().Changed("project-uuid") && !portalapi.IsValidUUID(o.flagProjectUUID) {
 		return usage("Specify a valid --project-uuid")
 	}
@@ -125,23 +145,10 @@ func (o *getEnvironmentOpts) Prepare(cmd *cobra.Command, args []string) error {
 
 // Run keeps prompts and diagnostics out of structured output.
 func (o *getEnvironmentOpts) Run(cmd *cobra.Command) error {
-	if o.flagFormat == "json" {
-		defer tui.SetInteractiveMode(tui.IsInteractiveMode())
-		tui.SetInteractiveMode(false)
-		previous := log.Logger
-		defer func() { log.Logger = previous }()
-		log.Logger = stderrLogger
-	}
-	provider, err := auth.NewDefaultAuthProvider()
+	defer environmentOutputMode(o.flagFormat)()
+	tokens, err := environmentLogin(cmd, o.flagFormat)
 	if err != nil {
-		return reportEnvironmentError(cmd, o.flagFormat, &environmentSelectionError{Code: "AUTH_CONFIG", Message: "Check the configured authentication provider."})
-	}
-	tokens, err := tui.RequireLoggedIn(cmd.Context(), provider)
-	if err != nil {
-		if cmd.Context().Err() != nil {
-			return err
-		}
-		return reportEnvironmentError(cmd, o.flagFormat, &environmentSelectionError{Code: "UNAUTHORIZED", Message: "Login required. Run " + provider.LoginCommand() + " and try again."})
+		return err
 	}
 	project, env, err := resolveLiveEnvironment(cmd.Context(), portalapi.NewClient(tokens), o.flagProjectUUID, o.flagProjectID, o.argTarget)
 	if ctxErr := cmd.Context().Err(); ctxErr != nil {
@@ -163,6 +170,34 @@ func (o *getEnvironmentOpts) Run(cmd *cobra.Command) error {
 	return writeEnvironmentInspection(cmd.OutOrStdout(), env, details, o.flagFormat)
 }
 
+func environmentOutputMode(format string) func() {
+	if format != "json" {
+		return func() {}
+	}
+	interactive, previous := tui.IsInteractiveMode(), log.Logger
+	tui.SetInteractiveMode(false)
+	log.Logger = stderrLogger
+	return func() {
+		tui.SetInteractiveMode(interactive)
+		log.Logger = previous
+	}
+}
+
+func environmentLogin(cmd *cobra.Command, format string) (*auth.TokenSet, error) {
+	provider, err := auth.NewDefaultAuthProvider()
+	if err != nil {
+		return nil, reportEnvironmentError(cmd, format, &environmentSelectionError{Code: "AUTH_CONFIG", Message: "Check the configured authentication provider."})
+	}
+	tokens, err := tui.RequireLoggedIn(cmd.Context(), provider)
+	if err != nil {
+		if cmd.Context().Err() != nil {
+			return nil, err
+		}
+		return nil, reportEnvironmentError(cmd, format, &environmentSelectionError{Code: "UNAUTHORIZED", Message: "Login required. Run " + provider.LoginCommand() + " and try again."})
+	}
+	return tokens, nil
+}
+
 // Keep raw response bodies, URLs from transport failures and provider messages out of command errors.
 type environmentFailure struct {
 	Code       string                     `json:"code"`
@@ -173,8 +208,11 @@ type environmentFailure struct {
 }
 
 type environmentFailureDetails struct {
-	Choices []string `json:"choices,omitempty"`
-	Status  int      `json:"status,omitempty"`
+	Candidates  *[]string `json:"candidates,omitempty"`
+	ProjectUUID string    `json:"projectUuid,omitempty"`
+	Reconciled  *bool     `json:"reconciled,omitempty"`
+	Choices     []string  `json:"choices,omitempty"`
+	Status      int       `json:"status,omitempty"`
 }
 
 func reportEnvironmentError(cmd *cobra.Command, format string, err error) error {
@@ -193,7 +231,7 @@ func reportEnvironmentError(cmd *cobra.Command, format string, err error) error 
 	} else if usage {
 		failure.Code = "INVALID_ARGUMENT"
 		failure.Message = err.Error()
-		failure.NextStep = "See metaplay get env --help."
+		failure.NextStep = "See " + cmd.CommandPath() + " --help."
 	} else if api, ok := errors.AsType[*portalapi.CLIAPIError](err); ok {
 		failure.Code = api.Code
 		failure.Details = &environmentFailureDetails{Status: api.HTTPError.StatusCode}
@@ -213,6 +251,10 @@ func reportEnvironmentError(cmd *cobra.Command, format string, err error) error 
 		failure.Message = "Could not select an accessible project."
 		failure.NextStep = "Check your project ID and access with metaplay get projects."
 	}
+	return writeEnvironmentFailure(cmd, format, failure, usage)
+}
+
+func writeEnvironmentFailure(cmd *cobra.Command, format string, failure environmentFailure, usage bool) error {
 	if format == "json" {
 		if encodeErr := json.NewEncoder(cmd.OutOrStdout()).Encode(struct {
 			Error environmentFailure `json:"error"`
@@ -226,6 +268,11 @@ func reportEnvironmentError(cmd *cobra.Command, format string, err error) error 
 	}
 	if failure.Details != nil && len(failure.Details.Choices) > 0 {
 		display = display.WithDetails("Choices: " + strings.Join(failure.Details.Choices, ", "))
+	}
+	if failure.Details != nil && failure.Details.Candidates != nil {
+		for _, id := range *failure.Details.Candidates {
+			display = display.WithDetails("Possible match: metaplay get env " + id)
+		}
 	}
 	if failure.SupportURL != "" {
 		display = display.WithDetails(failure.SupportURL)
