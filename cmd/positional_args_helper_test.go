@@ -154,3 +154,27 @@ func TestRunCommand_DashStartsExtraArgs(t *testing.T) {
 		t.Error("--build before '--' was not parsed as a flag")
 	}
 }
+
+func TestRepeatedArgument(t *testing.T) {
+	var env string
+	var ids []string
+	args := &PositionalArgs{}
+	args.AddStringArgument(&env, "ENVIRONMENT", "Target environment.")
+	args.AddRepeatedStringArgument(&ids, "ID", "IDs of the items.")
+
+	help := args.GetHelpText()
+	if !strings.Contains(help, "  - ID [ID ...] -- IDs of the items.") || strings.Contains(help, "EXTRA_ARGS") {
+		t.Errorf("got help text:\n%s", help)
+	}
+
+	if err := args.ParseCommandLine([]string{"nimbly", "a", "b", "c"}, -1); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if env != "nimbly" || !slices.Equal(ids, []string{"a", "b", "c"}) {
+		t.Errorf("got %q, %v", env, ids)
+	}
+
+	if err := args.ParseCommandLine([]string{"nimbly"}, -1); err == nil {
+		t.Error("expected an error for the missing ID")
+	}
+}

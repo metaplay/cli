@@ -154,9 +154,7 @@ func (o *debugAdminRequestOpts) Run(cmd *cobra.Command) error {
 		return err
 	}
 
-	// Admin hostname follows the infra-modules convention: <humanID>-admin.<stackDomain>.
-	// Avoids a privileged StackAPI /v0/deployments call just to learn the public hostname.
-	adminAPIBaseURL := fmt.Sprintf("https://%s-admin.%s", envConfig.HumanID, envConfig.StackDomain)
+	adminAPIBaseURL := envConfig.GetAdminAPIBaseURL()
 	adminClient := metahttp.NewJSONClient(tokenSet, adminAPIBaseURL)
 
 	// Prepare request body if needed
