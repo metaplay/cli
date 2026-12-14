@@ -62,6 +62,15 @@ You can find the latest release on our [Github releases page](https://github.com
 
 ## Usage
 
+### Find Project IDs
+
+After signing in with `metaplay auth login`, run `metaplay get projects` from
+any directory to list the projects you can access. For scripts, use
+`metaplay get projects --format=json`. Each organization includes its
+`organizationUuid` and a list of projects. Each project includes its
+`projectUuid` and the human-readable `projectId` used in `metaplay-project.yaml`.
+Older Portals may omit either UUID.
+
 ### Integrate Metaplay SDK to Your Game
 
 You can add Metaplay SDK to your existing game using the integration wizard in the CLI by running:

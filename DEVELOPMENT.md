@@ -38,6 +38,10 @@ Both generation commands write `pkg/portalapi/models.gen.go`. Review the two
 files together. The generated header includes the snapshot checksum, so
 even changes that leave the Go types unchanged require regeneration.
 
+### Architecture decisions
+
+- [0001. Keep Portal models separate from command output](docs/adr/0001-portal-models-and-command-output.md)
+
 ### Run Locally
 
 While developing the CLI itself, it's often most convenient to run the CLI without building it. You can run it on a project with the `-p` flag, e.g.:
