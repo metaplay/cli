@@ -60,7 +60,7 @@ func readEnvironmentCreation(in io.Reader, out io.Writer, status *portalapi.GetP
 		}
 		return strings.TrimSpace(scanner.Text()), nil
 	}
-	if interactive && len(choices.Blockers) > 0 {
+	if interactive && optionID == "" && len(choices.Blockers) > 0 {
 		if _, err := fmt.Fprintln(out, styles.RenderTitle("Unavailable")); err != nil {
 			return selected, "", err
 		}
@@ -68,6 +68,11 @@ func readEnvironmentCreation(in io.Reader, out io.Writer, status *portalapi.GetP
 			if _, err := fmt.Fprintln(out, strings.TrimSpace(blocker.Family+" "+blocker.Size+" "+blocker.Message)); err != nil {
 				return selected, "", err
 			}
+		}
+	}
+	if interactive && optionID == "" && choices.Quota != nil {
+		if _, err := fmt.Fprintln(out, choices.Quota.text()); err != nil {
+			return selected, "", err
 		}
 	}
 	if optionID == "" && len(choices.Options) > 0 {

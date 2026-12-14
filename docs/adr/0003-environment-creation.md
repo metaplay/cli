@@ -36,3 +36,19 @@ matching UUIDs for inspection. Zero, one and several matches all require
 verification before another attempt. The command exits with a runtime
 error for an uncertain outcome. A user interrupt retains the CLI's
 interrupt exit code.
+
+## Service-advertised Free options
+
+The live project overview also determines whether to offer Free capacity.
+Visibility can change between listing and submission. A hidden shortcut
+selects the exact advertised ID and grants no access of its own. If the
+offer disappears or the Portal refuses it, stop. Substituting another
+option could consume a different entitlement without consent.
+
+A personal limit applies across organizations. Report the service's usage
+count independently of the visible occupants. Permissions can hide rows,
+and sleep or pending teardown can still occupy a slot. Show inspection
+commands for visible environments and leave removal to a separate decision.
+Shared capacity can run out while the caller still has personal quota.
+In that case explain availability and offer waitlist guidance only when
+the service reports eligibility.

@@ -23,7 +23,7 @@ import (
 type createEnvironmentOpts struct {
 	environmentCommandFlags
 	flagOptionID, flagName string
-	flagYes                bool
+	flagYes, flagFree      bool
 }
 
 func init() {
@@ -69,6 +69,8 @@ func init() {
 		return nil
 	})
 	flags.BoolVar(&o.flagYes, "yes", false, "Confirm creation without prompting")
+	flags.BoolVar(&o.flagFree, "free", false, "Select the advertised Free option")
+	flags.Lookup("free").Hidden = true
 	create.AddCommand(cmd)
 }
 
@@ -87,11 +89,17 @@ func (o *createEnvironmentOpts) Prepare(cmd *cobra.Command, args []string) error
 	if len(args) != 0 {
 		return usage("Use --name to specify the environment name")
 	}
+	if o.flagFree && o.flagOptionID != "" {
+		return usage("Specify only one creation option")
+	}
 	if !o.interactive() {
 		if o.flagProjectUUID == "" && o.flagProjectID == "" && flagProjectConfigPath == "" {
 			return usage("Specify --project-uuid, --project-id or --project for unattended creation")
 		}
-		if o.flagOptionID == "" || o.flagName == "" || !o.flagYes {
+		if o.flagFree && (o.flagName == "" || !o.flagYes) {
+			return usage("Specify --name and --yes for unattended creation")
+		}
+		if (o.flagOptionID == "" && !o.flagFree) || o.flagName == "" || !o.flagYes {
 			return usage("Specify --option-id, --name and --yes for unattended creation")
 		}
 	}
@@ -113,7 +121,20 @@ func (o *createEnvironmentOpts) Run(cmd *cobra.Command) error {
 		return reportEnvironmentError(cmd, o.flagFormat, err)
 	}
 	id := project.ProjectUuid.String()
-	option, name, err := chooseEnvironmentCreation(project, o.flagOptionID, o.flagName, o.flagYes, tui.IsInteractiveMode())
+	optionID := o.flagOptionID
+	if o.flagFree && project.FreeOption == nil {
+		return reportCreationError(cmd, o.flagFormat, id, &environmentSelectionError{Code: "OPTION_UNAVAILABLE", Message: "The requested option is unavailable."})
+	}
+	if free := project.FreeOption; free != nil {
+		freeID := environmentValue(free.OptionId)
+		if o.flagFree || (optionID != "" && optionID == freeID) {
+			if failure := freeOfferFailure(project); failure != nil {
+				return writeEnvironmentFailure(cmd, o.flagFormat, *failure, false)
+			}
+			optionID = freeID
+		}
+	}
+	option, name, err := chooseEnvironmentCreation(project, optionID, o.flagName, o.flagYes, tui.IsInteractiveMode())
 	if err != nil {
 		return reportCreationError(cmd, o.flagFormat, id, err)
 	}
@@ -128,6 +149,11 @@ func (o *createEnvironmentOpts) Run(cmd *cobra.Command) error {
 		return reconcileEnvironmentCreation(cmd, o.flagFormat, client, id, name, err)
 	}
 	if err != nil {
+		if option.Family == "free" {
+			if failure := freeClaimRefusal(err, id); failure != nil {
+				return writeEnvironmentFailure(cmd, o.flagFormat, *failure, false)
+			}
+		}
 		return reportCreationError(cmd, o.flagFormat, id, err)
 	}
 	return writeCreationReceipt(cmd, o.flagFormat, id, receipt)
@@ -178,8 +204,13 @@ func reconcileEnvironmentCreation(cmd *cobra.Command, format string, client *por
 	failure := environmentFailure{Code: "CREATION_UNCERTAIN", Message: "The Portal did not confirm creation. A matching name cannot prove which request created an environment.",
 		Details:  &environmentFailureDetails{ProjectUUID: id, Reconciled: &reconciled, Candidates: &candidates},
 		NextStep: "Do not resubmit. Check metaplay get env --project-uuid " + id + " and confirm the outcome in the Portal."}
-	if api, ok := errors.AsType[*portalapi.CLIAPIError](cause); ok && api.SupportUrl != nil {
-		failure.SupportURL = safeEnvironmentSupportURL(*api.SupportUrl)
+	if api, ok := errors.AsType[*portalapi.CLIAPIError](cause); ok {
+		if api.SupportUrl != nil {
+			failure.SupportURL = safeEnvironmentSupportURL(*api.SupportUrl)
+		}
+		if api.Code == "FREE_PROVISIONING_UNCERTAIN" {
+			failure.NextStep = "Quota remains occupied. " + failure.NextStep
+		}
 	}
 	if !reconciled {
 		failure.Message = "Creation is unconfirmed and the follow-up project check failed."

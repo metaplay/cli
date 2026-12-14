@@ -109,8 +109,8 @@ func TestAvailableEnvironmentOutput(t *testing.T) {
 	if err := json.Unmarshal(b.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Options) != 2 || out.Options[0].OptionID != "one" || out.Options[0].AvailableCount == nil || *out.Options[0].AvailableCount != 3 ||
-		out.Options[1].OptionID != "two" || out.Options[1].AvailableCount != nil || strings.Contains(b.String(), "sample") ||
+	if len(out.Options) != 3 || out.Options[0].OptionID != "one" || out.Options[0].AvailableCount == nil || *out.Options[0].AvailableCount != 3 ||
+		out.Options[1].OptionID != "two" || out.Options[1].AvailableCount != nil || out.Options[2].OptionID != "sample" ||
 		len(out.Blockers) != 2 || strings.Contains(b.String(), "subscription") || strings.Contains(b.String(), `"environments"`) {
 		t.Fatal(b.String())
 	}
@@ -122,7 +122,7 @@ func TestAvailableEnvironmentOutput(t *testing.T) {
 	if err := writeEnvironmentOverview(&b, &project, true, "text"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(b.String(), "No environments available") || !strings.Contains(b.String(), "permission") || strings.Contains(b.String(), "free") || strings.Contains(b.String(), "email") {
+	if !strings.Contains(b.String(), "No environments available") || !strings.Contains(b.String(), "permission") || !strings.Contains(b.String(), "free") || !strings.Contains(b.String(), "email") {
 		t.Fatal(b.String())
 	}
 }
