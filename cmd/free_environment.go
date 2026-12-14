@@ -82,6 +82,7 @@ func freeOfferFailure(status *portalapi.GetProjectEnvironmentStatusResponse) *en
 	}
 	failure := freeCreationFailure(code, freeOfferQuota(status), free.WaitlistEligible)
 	failure.Details.ProjectUUID = status.ProjectUuid.String()
+	setWaitlistGuidance(&failure)
 	return &failure
 }
 
@@ -93,6 +94,7 @@ func freeClaimRefusal(err error, id string) *environmentFailure {
 	eligible := api.Details != nil && api.Details.WaitlistEligible != nil && *api.Details.WaitlistEligible
 	failure := freeCreationFailure(api.Code, freeRefusalQuota(api), eligible)
 	failure.Details.ProjectUUID = id
+	setWaitlistGuidance(&failure)
 	failure.Details.Status = api.HTTPError.StatusCode
 	if api.SupportUrl != nil {
 		failure.SupportURL = safeEnvironmentSupportURL(*api.SupportUrl)
@@ -117,4 +119,10 @@ func addFreeChoice(out *availableEnvironmentsOutput, status *portalapi.GetProjec
 		return
 	}
 	out.Options = append(out.Options, newEnvironmentOption(id, freeOptionLabel, "", &free.AvailableCount))
+}
+
+func setWaitlistGuidance(failure *environmentFailure) {
+	if failure.Details.WaitlistEligible {
+		failure.NextStep = "Check membership with " + waitlistCommand + " or join with " + waitlistCommand + " --join --project-uuid " + failure.Details.ProjectUUID + "."
+	}
 }

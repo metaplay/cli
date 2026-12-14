@@ -143,7 +143,7 @@ func (c *Client) environmentRequestOnce(req *http.Request) (int, []byte, error) 
 	config := c.httpClient.Resty
 	req.Header = config.Header.Clone()
 	req.Header.Set("Authorization", "Bearer "+config.Token)
-	if req.Method == http.MethodPost {
+	if req.Method == http.MethodPost || req.Method == http.MethodPut {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	client := *config.GetClient()
