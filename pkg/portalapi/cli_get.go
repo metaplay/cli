@@ -17,6 +17,9 @@ import (
 // Check UUIDs before normalization because the CLI API requires the hyphenated wire format.
 var cliUUIDPattern = regexp.MustCompile(`^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$`)
 
+// IsValidUUID reports whether value matches the Portal CLI API UUID format.
+func IsValidUUID(value string) bool { return cliUUIDPattern.MatchString(value) }
+
 func cliGet[T any](c *Client, path string) (*T, error) {
 	// Use the configured client, but handle the CLI error envelope here. The
 	// general JSON helper logs unrecognized error bodies, including proxy HTML.
@@ -63,7 +66,7 @@ func cliMethodResponseError(method string, status int, endpoint string, body []b
 	apiErr := payload.CliError
 	apiErr.Message = *payload.Message
 	switch apiErr.Code {
-	case "INVALID_REQUEST", "UNAUTHORIZED", "AGREEMENT_REQUIRED", "AGREEMENT_NOT_FOUND", "FORBIDDEN", "PROJECT_NOT_FOUND", "ACCOUNT_CONFLICT", "INTERNAL_ERROR", "SERVICE_UNAVAILABLE",
+	case "INVALID_REQUEST", "UNAUTHORIZED", "AGREEMENT_REQUIRED", "AGREEMENT_NOT_FOUND", "FORBIDDEN", "PROJECT_NOT_FOUND", "ENVIRONMENT_NOT_FOUND", "ACCOUNT_CONFLICT", "INTERNAL_ERROR", "SERVICE_UNAVAILABLE",
 		"SDK_ARCHIVE_UNAVAILABLE", "SDK_ARCHIVE_NOT_FOUND", "SDK_VERSION_NOT_FOUND":
 		fallback.Message = apiErr.Code
 		return &CLIAPIError{CliError: apiErr, HTTPError: fallback}

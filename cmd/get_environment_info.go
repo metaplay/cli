@@ -193,9 +193,13 @@ func (o *getEnvironmentInfoOpts) Run(cmd *cobra.Command) error {
 
 		// Database information
 		// \todo Show high-level information like the database type (eg, local Maria vs Aurora RDS)
+		log.Info().Msgf("Database:")
+		if len(shards) == 0 {
+			log.Info().Msg("  Shard information unavailable.")
+			return nil
+		}
 		shard0 := shards[0]
 		shardBadge := styles.RenderMuted("[shard #0]")
-		log.Info().Msgf("Database:")
 		log.Info().Msgf("  Shards:               %s", styles.RenderTechnical(fmt.Sprintf("%d", len(shards))))
 		log.Info().Msgf("  Database name:        %s", styles.RenderTechnical(shard0.DatabaseName))
 		log.Info().Msgf("  Read-write host:      %s %s", styles.RenderTechnical(shard0.ReadWriteHost), shardBadge)

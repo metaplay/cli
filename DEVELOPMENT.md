@@ -41,6 +41,7 @@ even changes that leave the Go types unchanged require regeneration.
 ### Architecture decisions
 
 - [0001. Keep Portal models separate from command output](docs/adr/0001-portal-models-and-command-output.md)
+- [0002. Inspect live environments separately from game servers](docs/adr/0002-live-environment-inspection.md)
 
 ### Run Locally
 

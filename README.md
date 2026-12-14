@@ -71,6 +71,31 @@ any directory to list the projects you can access. For scripts, use
 `projectUuid` and the human-readable `projectId` used in `metaplay-project.yaml`.
 Older Portals may omit either UUID.
 
+### Inspect Cloud Environments
+
+Run `metaplay get env` in a project to see infrastructure and game server
+status side by side. Outside a checkout, use the project UUID from
+`metaplay get projects --format=json`.
+
+```bash
+metaplay get env --project-uuid "$PROJECT_UUID" --format=json
+metaplay get env --project-uuid "$PROJECT_UUID" --available
+metaplay get environment "$ENVIRONMENT_UUID" --details
+```
+
+The first command lists each environment's `environmentUuid`. Use that UUID
+to inspect one environment, even before its first server deployment.
+`--available` shows capacity and reasons a choice may be unavailable.
+`--details` also contacts the stack for endpoints, ports and infrastructure
+details. For direct inspection with a project-specific login, use
+`metaplay get environment-info`.
+
+In JSON mode, check `partial` on a successful listing or inspection. A
+missing observation can leave part of the status unknown. A failed command
+returns an `error` object with a `code`, `message` and `nextStep`. Exit codes
+are 0 for successful reads, including partial results, 1 for runtime errors
+and 2 for usage errors. These commands leave project files untouched.
+
 ### Integrate Metaplay SDK to Your Game
 
 You can add Metaplay SDK to your existing game using the integration wizard in the CLI by running:

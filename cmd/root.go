@@ -73,6 +73,8 @@ var rootCmd = &cobra.Command{
 		// Determine whether to use colors.
 		useColors, err := resolveUseColors()
 		if err != nil {
+			// Honor the command's error format even for invalid global flags.
+			err = cmd.FlagErrorFunc()(cmd, err)
 			fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
 			os.Exit(2)
 		}
