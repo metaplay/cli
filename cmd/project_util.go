@@ -251,7 +251,7 @@ func resolveEnvironment(ctx context.Context, project *metaproj.MetaplayProject, 
 				"Select Target Environment",
 				project.Config.Environments,
 				func(env *metaproj.ProjectEnvironmentConfig) (string, string) {
-					desc := fmt.Sprintf("[%s]", env.HumanID)
+					desc := fmt.Sprintf("[%s on %s]", env.HumanID, env.StackDomain)
 					if len(env.Aliases) > 0 {
 						desc += fmt.Sprintf(" (aliases: %s)", strings.Join(env.Aliases, ", "))
 					}
@@ -262,7 +262,7 @@ func resolveEnvironment(ctx context.Context, project *metaproj.MetaplayProject, 
 				return nil, nil, err
 			}
 
-			log.Info().Msgf(" %s %s %s", styles.RenderSuccess("✓"), envConfig.Name, styles.RenderMuted(fmt.Sprintf("[%s]", envConfig.HumanID)))
+			log.Info().Msgf(" %s %s %s", styles.RenderSuccess("✓"), envConfig.Name, styles.RenderMuted(fmt.Sprintf("[%s on %s]", envConfig.HumanID, envConfig.StackDomain)))
 		} else {
 			// Find target environment.
 			envConfig, err = project.Config.FindEnvironmentConfig(environment)
@@ -311,7 +311,7 @@ func resolveEnvironment(ctx context.Context, project *metaproj.MetaplayProject, 
 		}
 
 		// Fetch all environments of the project.
-		environments, err := portalClient.FetchProjectEnvironments(project.UUID)
+		environments, err := portalClient.FetchProjectEnvironments(project.HumanID)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -333,17 +333,17 @@ func resolveEnvironment(ctx context.Context, project *metaproj.MetaplayProject, 
 			"Select Target Environment",
 			environments,
 			func(env *portalapi.EnvironmentInfo) (string, string) {
-				return env.Name, fmt.Sprintf("[%s]", env.HumanID)
+				return env.Name, fmt.Sprintf("[%s on %s]", env.HumanID, env.StackDomain)
 			},
 		)
 		if err != nil {
 			return nil, nil, err
 		}
 
-		log.Info().Msgf(" %s %s %s", styles.RenderSuccess("✓"), portalEnv.Name, styles.RenderMuted(fmt.Sprintf("[%s]", portalEnv.HumanID)))
+		log.Info().Msgf(" %s %s %s", styles.RenderSuccess("✓"), portalEnv.Name, styles.RenderMuted(fmt.Sprintf("[%s on %s]", portalEnv.HumanID, portalEnv.StackDomain)))
 	} else {
 		// Check that the specified environment ID is a valid human ID.
-		if err := metaproj.ValidateEnvironmentID(portalapi.HostingTypeMetaplayHosted, environment); err != nil {
+		if err := metaproj.ValidateEnvironmentID(portalapi.HostingTypeSelfHosted, environment); err != nil {
 			return nil, nil, clierrors.WrapUsageError(err, "Invalid environment ID format").
 				WithSuggestion("If the name is a custom environment alias, the CLI must be invoked from the folder (or a subfolder) where metaplay-project.yaml is located. Otherwise, use the full environment ID (e.g., 'lovely-wombats-build-nimbly').")
 		}
@@ -388,6 +388,7 @@ func resolveEnvironment(ctx context.Context, project *metaproj.MetaplayProject, 
 	// Convert to ProjectEnvironmentConfig.
 	envConfig = &metaproj.ProjectEnvironmentConfig{
 		Name:         portalEnv.Name,
+		HostingType:  portalEnv.HostingType,
 		HumanID:      portalEnv.HumanID,
 		StackDomain:  portalEnv.StackDomain,
 		Type:         portalEnv.Type,
@@ -396,11 +397,23 @@ func resolveEnvironment(ctx context.Context, project *metaproj.MetaplayProject, 
 	return envConfig, tokenSet, nil
 }
 
+func fetchAccessibleOrganizations(client *portalapi.Client) ([]portalapi.OrganizationWithProjects, error) {
+	orgs, err := client.FetchUserOrgsAndProjects()
+	if err != nil {
+		return nil, err
+	}
+	if len(orgs) == 0 {
+		return nil, clierrors.New("No accessible organizations found").
+			WithSuggestion("Create a new organization at https://portal.metaplay.dev, or request access to an existing one from your team")
+	}
+	return orgs, nil
+}
+
 // Choose target project either with human ID provided (still validated against the portal-returned data) or
 // let the user interactively choose from a list of projects fetched from the portal.
 func chooseOrgAndProject(portalClient *portalapi.Client, projectID string) (*portalapi.ProjectInfo, error) {
 	// Fetch all the available organizations and projects.
-	orgsAndProjects, err := portalClient.FetchUserOrgsAndProjects()
+	orgsAndProjects, err := fetchAccessibleOrganizations(portalClient)
 	if err != nil {
 		return nil, err
 	}

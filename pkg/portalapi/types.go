@@ -65,7 +65,7 @@ type Client struct {
 	tokenSet   *auth.TokenSet
 }
 
-// Type returned by GET /api/v1/organizations/user-organizations.
+// OrganizationWithProjects groups visible projects with the caller’s role.
 type OrganizationWithProjects struct {
 	UUID      string        `json:"id"`         // UUID of the organization.
 	Name      string        `json:"name"`       // Name of the organization.
@@ -107,6 +107,7 @@ type EnvironmentInfo struct {
 
 // SdkVersionInfo represents information about an SDK version
 type SdkVersionInfo struct {
+	Downloadable    bool    `json:"-"`
 	ID              string  `json:"id"`
 	Version         string  `json:"version"`
 	Name            string  `json:"name"`

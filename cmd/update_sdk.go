@@ -26,7 +26,7 @@ import (
 
 type updateSdkOpts struct {
 	flagToVersion                string // Target SDK version (non-interactive mode)
-	flagAutoAgreeContracts       bool   // Automatically agree to contracts
+	flagAutoAgreeContracts       bool   // Automatically accept all outstanding personal agreements.
 	flagYes                      bool   // Skip confirmation prompts
 	flagSkipPatch                bool   // Skip patch file generation
 	flagRestorePrebuiltDashboard bool   // Restore MetaplaySDK/PrebuiltDashboard/ if it was removed
@@ -69,7 +69,7 @@ func init() {
 			# Update to latest in a major version (e.g., latest 35.x)
 			metaplay update sdk --to-version=35
 
-			# Non-interactive update for CI/automation
+			# Update non-interactively and accept all outstanding personal agreements
 			metaplay update sdk --to-version=35 --auto-agree --yes
 
 			# Skip patch file generation (when handling SDK modifications yourself)
@@ -79,7 +79,7 @@ func init() {
 
 	flags := cmd.Flags()
 	flags.StringVar(&o.flagToVersion, "to-version", "", "Target SDK version to update to (required in non-interactive mode)")
-	flags.BoolVar(&o.flagAutoAgreeContracts, "auto-agree", false, "Automatically agree to privacy policy and terms & conditions")
+	flags.BoolVar(&o.flagAutoAgreeContracts, "auto-agree", false, autoAgreeHelp)
 	flags.BoolVar(&o.flagYes, "yes", false, "Skip confirmation prompts")
 	flags.BoolVar(&o.flagSkipPatch, "skip-patch", false, "Skip patch file generation for SDK modifications")
 	flags.BoolVar(&o.flagRestorePrebuiltDashboard, "restore-prebuilt-dashboard", false, "Restore MetaplaySDK/PrebuiltDashboard/ if it was removed")
@@ -93,6 +93,33 @@ func (o *updateSdkOpts) Prepare(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("in non-interactive mode, --to-version is required")
 	}
 	return nil
+}
+
+// downloadInstalledSdk fetches the original archive for modification detection.
+// The caller removes the temporary file after comparison.
+func (o *updateSdkOpts) downloadInstalledSdk(ctx context.Context, portalClient *portalapi.Client, currentVersion string) (string, error) {
+	currentVersionInfo, err := portalClient.FindSdkVersionByVersionOrName(currentVersion)
+	if err != nil {
+		return "", clierrors.Wrap(err, "Failed to look up current SDK version in portal").
+			WithSuggestion("Use --skip-patch to skip modification detection and proceed with the update")
+	}
+	if currentVersionInfo == nil {
+		return "", clierrors.Newf("Could not find current SDK version '%s' in portal", currentVersion).
+			WithSuggestion("Use --skip-patch to skip modification detection and proceed with the update")
+	}
+
+	// Comparing local files needs the installed release archive.
+	if err := ensureSdkDownloadContractsAccepted(ctx, portalClient, o.flagAutoAgreeContracts); err != nil {
+		return "", err
+	}
+
+	log.Info().Msgf("Preparing update...")
+	sdkZipPath, err := portalClient.DownloadSdkByVersionID(os.TempDir(), currentVersionInfo.ID, nil)
+	if err != nil {
+		return "", clierrors.Wrap(err, "Failed to download current SDK for modification comparison").
+			WithSuggestion("Use --skip-patch to skip modification detection and proceed with the update")
+	}
+	return sdkZipPath, nil
 }
 
 func (o *updateSdkOpts) Run(cmd *cobra.Command) error {
@@ -157,21 +184,9 @@ func (o *updateSdkOpts) Run(cmd *cobra.Command) error {
 	var modificationCheckDone bool
 
 	if !o.flagSkipPatch {
-		currentVersionInfo, err := portalClient.FindSdkVersionByVersionOrName(currentVersion.String())
+		sdkZipPath, err := o.downloadInstalledSdk(ctx, portalClient, currentVersion.String())
 		if err != nil {
-			return clierrors.Wrap(err, "Failed to look up current SDK version in portal").
-				WithSuggestion("Use --skip-patch to skip modification detection and proceed with the update")
-		}
-		if currentVersionInfo == nil {
-			return clierrors.Newf("Could not find current SDK version '%s' in portal", currentVersion.String()).
-				WithSuggestion("Use --skip-patch to skip modification detection and proceed with the update")
-		}
-
-		log.Info().Msgf("Preparing update...")
-		sdkZipPath, err := downloadSdkZipOnly(tokenSet, currentVersionInfo.ID)
-		if err != nil {
-			return clierrors.Wrap(err, "Failed to download current SDK for modification comparison").
-				WithSuggestion("Use --skip-patch to skip modification detection and proceed with the update")
+			return err
 		}
 		defer func() { _ = os.Remove(sdkZipPath) }()
 
@@ -274,7 +289,7 @@ func (o *updateSdkOpts) Run(cmd *cobra.Command) error {
 	// Filter to downloadable versions only
 	var versions []portalapi.SdkVersionInfo
 	for _, v := range allVersions {
-		if v.StoragePath != nil {
+		if v.Downloadable {
 			versions = append(versions, v)
 		}
 	}
@@ -316,9 +331,10 @@ func (o *updateSdkOpts) Run(cmd *cobra.Command) error {
 		}
 	}
 
-	// Ensure contracts accepted
-	if err := ensureSdkDownloadContractsAccepted(ctx, portalClient, o.flagAutoAgreeContracts); err != nil {
-		return err
+	if o.flagSkipPatch {
+		if err := ensureSdkDownloadContractsAccepted(ctx, portalClient, o.flagAutoAgreeContracts); err != nil {
+			return err
+		}
 	}
 
 	// Validate the target SDK version is supported
@@ -450,7 +466,10 @@ func resolveTargetVersion(toVersion string, versions []portalapi.SdkVersionInfo,
 	canonicalVersion := portalapi.CanonicalizeSdkVersion(toVersion)
 	for i := range versions {
 		if versions[i].Version == canonicalVersion {
-			targetParsed, _ := version.NewVersion(versions[i].Version)
+			targetParsed, err := version.NewVersion(versions[i].Version)
+			if err != nil {
+				return nil, fmt.Errorf("invalid target version: %w", err)
+			}
 			if !targetParsed.GreaterThan(currentVersion) {
 				return nil, fmt.Errorf("target version %s is not newer than current version %s", versions[i].Version, currentVersion)
 			}

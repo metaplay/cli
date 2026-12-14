@@ -103,8 +103,11 @@ func (o *getProjectsOpts) Run(cmd *cobra.Command) error {
 		return err
 	}
 
-	portalClient := portalapi.NewClient(tokenSet)
-	orgs, err := portalClient.FetchUserOrgsAndProjects()
+	return o.runWithClient(cmd, portalapi.NewClient(tokenSet), currentProjectID)
+}
+
+func (o *getProjectsOpts) runWithClient(cmd *cobra.Command, portalClient *portalapi.Client, currentProjectID string) error {
+	orgs, err := fetchAccessibleOrganizations(portalClient)
 	if err != nil {
 		return err
 	}

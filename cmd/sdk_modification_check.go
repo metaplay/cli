@@ -17,11 +17,8 @@ import (
 	"strings"
 
 	gitignore "github.com/monochromegane/go-gitignore"
-	"github.com/sergi/go-diff/diffmatchpatch"
-
-	"github.com/metaplay/cli/pkg/auth"
-	"github.com/metaplay/cli/pkg/portalapi"
 	"github.com/rs/zerolog/log"
+	"github.com/sergi/go-diff/diffmatchpatch"
 )
 
 // ModifiedFile represents a file that differs from the original SDK.
@@ -452,20 +449,6 @@ func formatDiffsAsUnifiedHunks(diffs []diffmatchpatch.Diff, contextLines int) st
 	}
 
 	return buf.String()
-}
-
-// downloadSdkZipOnly downloads the SDK zip file without extracting it.
-// Returns the path to the temporary zip file. Caller is responsible for cleanup.
-func downloadSdkZipOnly(tokenSet *auth.TokenSet, versionID string) (string, error) {
-	tmpDir := os.TempDir()
-	portalClient := portalapi.NewClient(tokenSet)
-
-	sdkZipPath, err := portalClient.DownloadSdkByVersionID(tmpDir, versionID, nil)
-	if err != nil {
-		return "", fmt.Errorf("failed to download SDK: %w", err)
-	}
-
-	return sdkZipPath, nil
 }
 
 // zipFileEntry holds both checksum and file reference for zip entries.
