@@ -102,7 +102,14 @@ func (s *environmentStatus) UnmarshalJSON(data []byte) error {
 	if kjson.UnmarshalCaseSensitivePreserveInts(data, &fields) != nil || !fields.valid() {
 		return fmt.Errorf("invalid environment status")
 	}
-	return kjson.UnmarshalCaseSensitivePreserveInts(data, &s.GetEnvironmentResponse)
+	duplicates, err := kjson.UnmarshalStrict(data, &s.GetEnvironmentResponse, kjson.DisallowDuplicateFields)
+	if err != nil {
+		return err
+	}
+	if len(duplicates) != 0 {
+		return fmt.Errorf("duplicate field in environment status")
+	}
+	return nil
 }
 
 type projectStatus struct {

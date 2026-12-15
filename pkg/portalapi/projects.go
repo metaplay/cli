@@ -42,7 +42,14 @@ func (list *projectList) UnmarshalJSON(data []byte) error {
 	if err := json.UnmarshalCaseSensitivePreserveInts(data, &list.fields); err != nil {
 		return err
 	}
-	return json.UnmarshalCaseSensitivePreserveInts(data, &list.ListProjectsResponse)
+	duplicates, err := json.UnmarshalStrict(data, &list.ListProjectsResponse, json.DisallowDuplicateFields)
+	if err != nil {
+		return err
+	}
+	if len(duplicates) != 0 {
+		return fmt.Errorf("duplicate field in project list")
+	}
+	return nil
 }
 
 // FetchUserOrgsAndProjects lists visible projects grouped by organization.
@@ -113,8 +120,12 @@ func (c *Client) FetchProjectEnvironments(projectID string) ([]EnvironmentInfo, 
 type environmentDetails struct{ ListEnvironmentsResponse }
 
 func (d *environmentDetails) UnmarshalJSON(data []byte) error {
-	if err := json.UnmarshalCaseSensitivePreserveInts(data, &d.ListEnvironmentsResponse); err != nil {
+	duplicates, err := json.UnmarshalStrict(data, &d.ListEnvironmentsResponse, json.DisallowDuplicateFields)
+	if err != nil {
 		return err
+	}
+	if len(duplicates) != 0 {
+		return fmt.Errorf("duplicate field in environment details")
 	}
 	var fields struct {
 		Environments []struct {

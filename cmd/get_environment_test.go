@@ -21,6 +21,7 @@ import (
 
 	"github.com/zalando/go-keyring"
 
+	"github.com/metaplay/cli/internal/interrupt"
 	"github.com/metaplay/cli/pkg/auth"
 	"github.com/metaplay/cli/pkg/common"
 )
@@ -40,7 +41,9 @@ func TestEnvironmentCommandProcess(t *testing.T) {
 		logIn(t, provider, time.Now().Add(time.Hour))
 	}
 	os.Args = append([]string{"metaplay", "--skip-version-check", "--color=no"}, os.Args[slices.Index(os.Args, "--")+1:]...)
-	ExecuteContext(t.Context())
+	ctx, stop := interrupt.NotifyContext(t.Context(), nil)
+	ExecuteContext(ctx)
+	stop()
 	os.Exit(0)
 }
 

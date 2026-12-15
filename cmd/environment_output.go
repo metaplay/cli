@@ -50,6 +50,7 @@ type environmentOutput struct {
 	PortalURL       string               `json:"portalUrl"`
 	Lifecycle       string               `json:"lifecycle"`
 	FreeState       string               `json:"freeState,omitempty"`
+	FreeTeardown    string               `json:"freeTeardown,omitempty"`
 	Infrastructure  infrastructureOutput `json:"infrastructure"`
 	Deployment      deploymentOutput     `json:"deployment"`
 	Partial         bool                 `json:"partial"`
@@ -58,8 +59,10 @@ type environmentOutput struct {
 type environmentInspectionOutput struct {
 	environmentProjectOutput
 	environmentOutput
-	Versions *environmentVersionsOutput `json:"versions,omitempty"`
-	Details  *environmentDetailsOutput  `json:"details,omitempty"`
+	NextStep   string                     `json:"nextStep,omitempty"`
+	SupportURL string                     `json:"supportUrl,omitempty"`
+	Versions   *environmentVersionsOutput `json:"versions,omitempty"`
+	Details    *environmentDetailsOutput  `json:"details,omitempty"`
 }
 
 type environmentVersionsOutput struct {
@@ -180,9 +183,18 @@ func environmentStatusText(status string) string {
 	return strings.NewReplacer("_", " ", "-", " ").Replace(status)
 }
 
+func (e environmentOutput) familyText() string {
+	if e.Family == nil && e.FreeState != "" {
+		return freeOptionLabel
+	}
+	return cmp.Or(environmentValue(e.Family), "-")
+}
+
 func (e environmentOutput) statusText() (string, string) {
 	infra, server := e.Infrastructure.Status, e.Deployment.Status
-	if e.FreeState != "" && e.FreeState != "running" {
+	if e.FreeState == "released" && e.FreeTeardown != "" {
+		infra = "unknown"
+	} else if e.FreeState != "" && e.FreeState != "running" {
 		infra = e.FreeState
 	}
 	if !e.serverExpected() {
@@ -231,7 +243,7 @@ func writeEnvironmentOverview(w io.Writer, status *portalapi.GetProjectEnvironme
 			EnvironmentID: item.EnvironmentId, EnvironmentUUID: item.EnvironmentUuid.String(),
 			Name: item.Name, Family: item.Family, Size: item.Size,
 			StackDomain: item.StackDomain, PortalURL: item.PortalUrl,
-			Lifecycle: string(item.Lifecycle), FreeState: environmentValue(item.FreeState),
+			Lifecycle: string(item.Lifecycle), FreeState: environmentValue(item.FreeState), FreeTeardown: environmentValue(item.FreeTeardown),
 		}
 		e.observe(string(item.Infrastructure.Status), string(item.Deployment.Status), item.Deployment.LastDeployedAt)
 		out.Environments = append(out.Environments, e)
@@ -246,7 +258,7 @@ func writeEnvironmentOverview(w io.Writer, status *portalapi.GetProjectEnvironme
 	var rows [][]string
 	for _, e := range out.Environments {
 		infra, server := e.statusText()
-		rows = append(rows, []string{e.Name, cmp.Or(e.EnvironmentID, "-"), cmp.Or(environmentValue(e.Family), "-"), cmp.Or(environmentValue(e.Size), "-"), environmentStatusText(infra), environmentStatusText(server)})
+		rows = append(rows, []string{e.Name, cmp.Or(e.EnvironmentID, "-"), e.familyText(), cmp.Or(environmentValue(e.Size), "-"), environmentStatusText(infra), environmentStatusText(server)})
 	}
 	if len(rows) == 0 {
 		fmt.Fprintln(&b, "  No visible environments.")
@@ -281,9 +293,26 @@ func writeEnvironmentInspection(w io.Writer, status *portalapi.GetEnvironmentRes
 			EnvironmentID: status.EnvironmentId, EnvironmentUUID: status.EnvironmentUuid.String(),
 			Name: status.Name, Family: status.Family, Size: status.Size,
 			StackDomain: status.StackDomain, PortalURL: status.PortalUrl,
-			Lifecycle: string(status.Lifecycle), FreeState: environmentValue(status.FreeState),
+			Lifecycle: string(status.Lifecycle), FreeState: environmentValue(status.FreeState), FreeTeardown: environmentValue(status.FreeTeardown),
 		},
 		Details: details,
+	}
+	if out.FreeState == "tearing_down" || out.FreeState == "released" || out.FreeTeardown != "" {
+		switch blocker := deletionBlocker(status); {
+		case blocker != "":
+			failure := deletionFailure(status, blocker)
+			out.NextStep, out.SupportURL = failure.NextStep, failure.SupportURL
+		case out.FreeState == "released":
+			out.NextStep = "Refresh the local environment list with 'metaplay update project-environments'."
+		case canConfirmRelease(status) && out.FreeTeardown == "retryable":
+			out.NextStep = "The stack reports no infrastructure. To retry and check for release, run 'metaplay delete env " + out.EnvironmentUUID + "'. " + removalRetryWarning
+		case canConfirmRelease(status):
+			out.NextStep = "The stack reports no infrastructure. To confirm release, run 'metaplay delete env " + out.EnvironmentUUID + "'."
+		case out.FreeTeardown == "retryable":
+			out.NextStep = "Removal was not acknowledged. To retry, confirm deletion again with 'metaplay delete env " + out.EnvironmentUUID + "'."
+		default:
+			out.NextStep = "Release is unconfirmed. Check again later with 'metaplay get env " + out.EnvironmentUUID + "'."
+		}
 	}
 	out.observe(string(status.Infrastructure.Status), string(status.Deployment.Status), status.Deployment.LastDeployedAt)
 	if details != nil && !details.Available {
@@ -305,13 +334,16 @@ func writeEnvironmentInspection(w io.Writer, status *portalapi.GetEnvironmentRes
 	writeEnvironmentFields(&b, [][2]string{
 		{"Name", out.Name}, {"ID", out.EnvironmentID}, {"UUID", out.EnvironmentUUID},
 		{"Project", nameWithID(projectName, cmp.Or(out.ProjectID, out.ProjectUUID))},
-		{"State", state}, {"Portal", out.PortalURL},
+		{"State", state}, {"Removal", environmentStatusText(out.FreeTeardown)}, {"Portal", out.PortalURL},
 	})
 	writeEnvironmentSection(&b, "Infrastructure")
 	infra, server := out.statusText()
+	if canConfirmRelease(status) {
+		infra = "not provisioned (release unconfirmed)"
+	}
 	writeEnvironmentFields(&b, [][2]string{
 		{"Stack", cmp.Or(out.StackDomain, "unknown")},
-		{"Family", cmp.Or(environmentValue(out.Family), "-")}, {"Size", cmp.Or(environmentValue(out.Size), "-")},
+		{"Family", out.familyText()}, {"Size", cmp.Or(environmentValue(out.Size), "-")},
 		{"Status", environmentStatusText(infra)},
 	})
 	writeEnvironmentSection(&b, "Game server")
@@ -332,7 +364,13 @@ func writeEnvironmentInspection(w io.Writer, status *portalapi.GetEnvironmentRes
 	if out.Partial {
 		writeEnvironmentNote(&b, environmentPartialNote)
 	}
-	if server == "-" {
+	if out.NextStep != "" {
+		writeEnvironmentSection(&b, "Next steps")
+		writeEnvironmentNote(&b, out.NextStep)
+		if out.SupportURL != "" {
+			writeEnvironmentNote(&b, out.SupportURL)
+		}
+	} else if server == "-" {
 		writeEnvironmentSection(&b, "Next steps")
 		fmt.Fprintln(&b, "  Check again with", styles.RenderPrompt(inspectEnvironmentCommand(out.EnvironmentID, out.ProjectID, out.EnvironmentUUID)))
 	} else if server == "absent" {

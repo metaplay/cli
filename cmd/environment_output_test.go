@@ -35,7 +35,7 @@ func TestWriteEnvironmentOverview(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A blank line opens the view and separates the title, table and notes.
-	want := []string{"", "Environments in blue-game", "", "NAME ID FAMILY SIZE INFRA SERVER", "Dev blue-game-dev development small ready not deployed", "Nap - free - sleeping -", "New - - - provisioning -", "Soon - - - provisioning -", "Test - - - no access unknown", "", "Inspect one with 'metaplay get env ID --project-id blue-game'.", "Partial results.", ""}
+	want := []string{"", "Environments in blue-game", "", "NAME ID FAMILY SIZE INFRA SERVER", "Dev blue-game-dev development small ready not deployed", "Nap - free - sleeping -", "New - - - provisioning -", "Soon - free - provisioning -", "Test - - - no access unknown", "", "Inspect one with 'metaplay get env ID --project-id blue-game'.", "Partial results.", ""}
 	lines := strings.Split(b.String(), "\n")
 	for i, row := range want {
 		if len(lines) <= i || !strings.HasPrefix(strings.Join(strings.Fields(lines[i]), " "), row) || (row == "" && lines[i] != "") {
