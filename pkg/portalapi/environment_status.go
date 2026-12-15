@@ -110,14 +110,19 @@ type projectStatus struct {
 }
 
 func (s *projectStatus) UnmarshalJSON(data []byte) error {
-	if err := kjson.UnmarshalCaseSensitivePreserveInts(data, &s.GetProjectEnvironmentStatusResponse); err != nil {
+	duplicates, err := kjson.UnmarshalStrict(data, &s.GetProjectEnvironmentStatusResponse, kjson.DisallowDuplicateFields)
+	if err != nil {
 		return err
+	}
+	if len(duplicates) != 0 {
+		return fmt.Errorf("duplicate field in project status")
 	}
 	var fields struct {
 		ProjectUUID       string             `json:"projectUuid"`
 		PortalURL         *string            `json:"portalUrl"`
 		CreateEnvironment availabilityFields `json:"createEnvironment"`
 		Environments      []statusFields     `json:"environments"`
+		FreeOption        json.RawMessage    `json:"freeOption"`
 		CreationOptions   []struct {
 			Size           *string         `json:"size"`
 			AvailableCount json.RawMessage `json:"availableCount"`
@@ -143,5 +148,86 @@ func (s *projectStatus) UnmarshalJSON(data []byte) error {
 			return fmt.Errorf("invalid creation option")
 		}
 	}
+	return s.validateFreeOption(fields.FreeOption)
+}
+
+// Check required fields before zero values or normalized UUIDs can hide
+// missing or malformed data. Projects may omit the Free offer entirely.
+func (s *projectStatus) validateFreeOption(raw json.RawMessage) error {
+	if raw == nil {
+		return nil
+	}
+	var fields struct {
+		AvailableCount   *int            `json:"availableCount"`
+		WaitlistEligible *bool           `json:"waitlistEligible"`
+		OptionID         json.RawMessage `json:"optionId"`
+		Quota            json.RawMessage `json:"quota"`
+	}
+	free := s.FreeOption
+	if free == nil || kjson.UnmarshalCaseSensitivePreserveInts(raw, &fields) != nil ||
+		free.Family != Free || !validFreeCount(fields.AvailableCount) || fields.WaitlistEligible == nil || free.Blockers == nil {
+		return fmt.Errorf("invalid Free environment option")
+	}
+	for _, blocker := range free.Blockers {
+		switch blocker {
+		case OrganizationRoleRequired, VerifiedEmailRequired, UserQuota, SharedCapacity, TemporarilyUnavailable:
+		default:
+			return fmt.Errorf("invalid Free environment blocker")
+		}
+	}
+	if free.OptionId == nil {
+		if free.AvailableCount > 0 || fields.OptionID != nil {
+			return fmt.Errorf("missing Free environment option ID")
+		}
+	} else {
+		if strings.TrimSpace(*free.OptionId) == "" {
+			return fmt.Errorf("empty Free environment option ID")
+		}
+		for _, paid := range s.CreationOptions {
+			if paid.OptionId == *free.OptionId {
+				return fmt.Errorf("ambiguous environment option ID")
+			}
+		}
+	}
+	if fields.Quota == nil {
+		return nil
+	}
+	return validateFreeQuota(fields.Quota)
+}
+
+func validateFreeQuota(raw json.RawMessage) error {
+	var quota struct {
+		Used      *int `json:"used"`
+		Limit     *int `json:"limit"`
+		Occupants []struct {
+			EnvironmentID   string                                                           `json:"environmentId"`
+			ProjectID       string                                                           `json:"projectId"`
+			State           GetProjectEnvironmentStatusResponseFreeOptionQuotaOccupantsState `json:"state"`
+			EnvironmentUUID string                                                           `json:"environmentUuid"`
+			ProjectUUID     string                                                           `json:"projectUuid"`
+			Name            *string                                                          `json:"name"`
+			PortalURL       *string                                                          `json:"portalUrl"`
+		} `json:"occupants"`
+	}
+	if kjson.UnmarshalCaseSensitivePreserveInts(raw, &quota) != nil ||
+		!validFreeCount(quota.Used) || !validFreeCount(quota.Limit) || quota.Occupants == nil {
+		return fmt.Errorf("invalid Free environment quota")
+	}
+	// The caller may see only some occupants. Usage comes from the quota.
+	for _, row := range quota.Occupants {
+		if !IsValidUUID(row.EnvironmentUUID) || !IsValidUUID(row.ProjectUUID) || row.Name == nil ||
+			row.PortalURL == nil || row.EnvironmentID == "" || row.ProjectID == "" {
+			return fmt.Errorf("invalid Free environment quota occupant")
+		}
+		switch row.State {
+		case Provisioning, Running, Sleeping, TearingDown, Released:
+		default:
+			return fmt.Errorf("invalid Free environment quota occupant state")
+		}
+	}
 	return nil
+}
+
+func validFreeCount(value *int) bool {
+	return value != nil && *value >= 0 && int64(*value) <= 9007199254740991
 }

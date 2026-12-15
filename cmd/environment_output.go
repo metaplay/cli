@@ -243,6 +243,8 @@ func writeEnvironmentInspection(w io.Writer, status *portalapi.GetEnvironmentRes
 }
 
 type availableEnvironmentsOutput struct {
+	Quota            *environmentQuotaOutput `json:"quota,omitempty"`
+	WaitlistEligible bool                    `json:"waitlistEligible,omitempty"`
 	environmentProjectOutput
 	PortalURL string                     `json:"portalUrl"`
 	Options   []environmentOptionOutput  `json:"options"`
@@ -325,6 +327,7 @@ func availableEnvironmentChoices(status *portalapi.GetProjectEnvironmentStatusRe
 	for _, item := range status.CreationOptions {
 		collectEnvironmentOption(&out, environmentOptionOutput{item.OptionId, string(item.Family), item.Size, item.AvailableCount}, item.Blockers, allowed)
 	}
+	addFreeChoice(&out, status)
 	if !allowed {
 		reason := environmentValue(status.CreateEnvironment.Reason)
 		if reason != "capacity-unavailable" || len(out.Blockers) == 0 {
@@ -363,6 +366,9 @@ func writeAvailableEnvironments(w io.Writer, status *portalapi.GetProjectEnviron
 				label += ": "
 			}
 			fmt.Fprintln(&b, "  "+label+blocker.Message)
+		}
+		if out.Quota != nil {
+			fmt.Fprintln(&b, out.Quota.text())
 		}
 		fmt.Fprintln(&b, "  "+out.PortalURL)
 	}

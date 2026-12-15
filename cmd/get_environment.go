@@ -208,11 +208,13 @@ type environmentFailure struct {
 }
 
 type environmentFailureDetails struct {
-	Candidates  *[]string `json:"candidates,omitempty"`
-	ProjectUUID string    `json:"projectUuid,omitempty"`
-	Reconciled  *bool     `json:"reconciled,omitempty"`
-	Choices     []string  `json:"choices,omitempty"`
-	Status      int       `json:"status,omitempty"`
+	Quota            *environmentQuotaOutput `json:"quota,omitempty"`
+	WaitlistEligible bool                    `json:"waitlistEligible,omitempty"`
+	Candidates       *[]string               `json:"candidates,omitempty"`
+	ProjectUUID      string                  `json:"projectUuid,omitempty"`
+	Reconciled       *bool                   `json:"reconciled,omitempty"`
+	Choices          []string                `json:"choices,omitempty"`
+	Status           int                     `json:"status,omitempty"`
 }
 
 func reportEnvironmentError(cmd *cobra.Command, format string, err error) error {
@@ -273,6 +275,9 @@ func writeEnvironmentFailure(cmd *cobra.Command, format string, failure environm
 		for _, id := range *failure.Details.Candidates {
 			display = display.WithDetails("Possible match: metaplay get env " + id)
 		}
+	}
+	if failure.Details != nil && failure.Details.Quota != nil {
+		display = display.WithDetails(failure.Details.Quota.text())
 	}
 	if failure.SupportURL != "" {
 		display = display.WithDetails(failure.SupportURL)

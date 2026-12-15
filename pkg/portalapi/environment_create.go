@@ -95,6 +95,18 @@ func creationResponseError(status int, endpoint string, body []byte) error {
 		return ErrEnvironmentCreationUncertain
 	}
 	if creationRefusals[apiErr.Code] == status {
+		if apiErr.Details != nil && apiErr.Details.Quota != nil {
+			// A malformed optional quota cannot invalidate a definitive refusal
+			// or supply identifiers that were missing from the response.
+			var wire struct {
+				Details struct {
+					Quota json.RawMessage `json:"quota"`
+				} `json:"details"`
+			}
+			if kjson.UnmarshalCaseSensitivePreserveInts(body, &wire) != nil || validateFreeQuota(wire.Details.Quota) != nil {
+				apiErr.Details.Quota = nil
+			}
+		}
 		return apiErr
 	}
 	apiErr.HTTPError.MayHaveBeenProcessed = true

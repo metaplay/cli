@@ -134,3 +134,55 @@ func TestGetEnvironment_NotFound(t *testing.T) {
 		t.Fatalf("expected safe typed error, got %v", err)
 	}
 }
+
+func TestGetProjectEnvironmentStatus_FreeOption(t *testing.T) {
+	const available = `{"family":"free","optionId":"free-id","availableCount":1,"blockers":[],"waitlistEligible":false}`
+	const occupant = `{"environmentUuid":"` + statusEnvironmentUUID + `","environmentId":"other-game-dev","name":"Dev",
+		"projectUuid":"11111111-1111-4111-8111-111111111111","projectId":"other-game","state":"sleeping","portalUrl":"https://example.com/dev"}`
+	const blocked = `{"family":"free","availableCount":0,"blockers":["user_quota"],"waitlistEligible":false,
+		"quota":{"used":2,"limit":2,"occupants":[` + occupant + `]}}`
+	get := func(t *testing.T, option string) (*GetProjectEnvironmentStatusResponse, error) {
+		t.Helper()
+		body := strings.TrimSuffix(projectStatusJSON, "}") + `,"freeOption":` + option + "}"
+		return statusClient(t, "/api/cli/v1/projects/"+statusProjectUUID+"/environment-status", body).GetProjectEnvironmentStatus(statusProjectUUID)
+	}
+	for _, option := range []string{available, blocked, strings.Replace(blocked, occupant, "", 1)} {
+		got, err := get(t, option)
+		if err != nil || got.FreeOption == nil {
+			t.Fatalf("expected Free offer, got %v", err)
+		}
+		if option != available {
+			q := got.FreeOption.Quota
+			if q == nil || q.Used != 2 || q.Limit != 2 || len(q.Occupants) != strings.Count(option, occupant) {
+				t.Fatalf("unexpected quota %+v", q)
+			}
+		}
+	}
+	for _, tc := range []struct{ name, option, field, replacement string }{
+		{"null", available, available, "null"},
+		{"family", available, `"free"`, `"development"`},
+		{"duplicate count", available, `"availableCount":1`, `"availableCount":0,"availableCount":1`},
+		{"missing count", available, `"availableCount":1,`, ""},
+		{"negative count", available, `"availableCount":1`, `"availableCount":-1`},
+		{"null blockers", available, "[]", "null"},
+		{"invalid blocker", available, "[]", "[null]"},
+		{"missing eligibility", available, `,"waitlistEligible":false`, ""},
+		{"missing ID", available, `"optionId":"free-id",`, ""},
+		{"blank ID", available, "free-id", " "},
+		{"shared ID", available, "free-id", "dev"},
+		{"missing used", blocked, `"used":2,`, ""},
+		{"null limit", blocked, `"limit":2`, `"limit":null`},
+		{"negative used", blocked, `"used":2`, `"used":-1`},
+		{"invalid limit", blocked, `"limit":2`, `"limit":9007199254740992`},
+		{"missing occupants", blocked, `"occupants"`, `"other"`},
+		{"invalid UUID", blocked, statusEnvironmentUUID, strings.Repeat("0", 32)},
+		{"missing state", blocked, `"state":"sleeping",`, ""},
+		{"missing name", blocked, `"name":"Dev",`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := get(t, strings.Replace(tc.option, tc.field, tc.replacement, 1)); err == nil {
+				t.Error("accepted invalid Free offer")
+			}
+		})
+	}
+}
