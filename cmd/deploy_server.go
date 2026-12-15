@@ -43,6 +43,7 @@ type deployGameServerOpts struct {
 	flagDryRun              bool
 	flagBuild               bool
 	buildFlags              serverImageBuildFlags
+	helmSetValues           map[string]any // Parsed from extraArgs in Prepare.
 }
 
 // deployTokenValidity is how long the access token taken after a --build must
@@ -142,6 +143,13 @@ func (o *deployGameServerOpts) Prepare(cmd *cobra.Command, args []string) error 
 	if err := validateDeployBuildFlags(o.flagBuild, o.argImageNameTag, o.buildFlags, cmd.Flags()); err != nil {
 		return err
 	}
+
+	// Parse extra Helm arguments (--set, --set-string) before any slow step.
+	helmSetValues, err := helmutil.ParseHelmExtraArgs(o.extraArgs)
+	if err != nil {
+		return err
+	}
+	o.helmSetValues = helmSetValues
 
 	// Refuse a local chart that is not the game server chart, and a chart
 	// repository or values files the project config would refuse in their
@@ -294,6 +302,15 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 		}
 	}
 
+	envFamily, err := envConfig.GetEnvironmentFamily()
+	if err != nil {
+		return err
+	}
+	runtimeOptionsFile, err := envConfig.GetEnvironmentSpecificRuntimeOptionsFile()
+	if err != nil {
+		return err
+	}
+
 	// With --build, build the image now that the checks above have passed. The
 	// Kubernetes client is created after the build, as its credential is short-lived.
 	if build != nil {
@@ -322,7 +339,11 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 
 			// The StackAPI client keeps the token it was created with, which may
 			// have expired during the build: take one valid for the rest of the deploy.
-			_, tokenSet, err = resolveEnvironmentValidFor(cmd.Context(), project, envConfig.HumanID, deployTokenValidity)
+			authProvider, err := getAuthProvider(project, envConfig.AuthProvider)
+			if err != nil {
+				return err
+			}
+			tokenSet, err = tui.RequireLoggedInValidFor(cmd.Context(), authProvider, deployTokenValidity)
 			if err != nil {
 				return err
 			}
@@ -395,15 +416,6 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 	untypedShardsConfig := make([]any, len(shardsConfig))
 	for i, v := range shardsConfig {
 		untypedShardsConfig[i] = v
-	}
-
-	envFamily, err := envConfig.GetEnvironmentFamily()
-	if err != nil {
-		return err
-	}
-	runtimeOptionsFile, err := envConfig.GetEnvironmentSpecificRuntimeOptionsFile()
-	if err != nil {
-		return err
 	}
 
 	// Default Helm values. The user Helm values files are applied on top so
@@ -620,12 +632,6 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 		validateJsonSchema = true
 	}
 
-	// Parse extra Helm arguments (--set, --set-string).
-	cliSetValues, err := helmutil.ParseHelmExtraArgs(o.extraArgs)
-	if err != nil {
-		return err
-	}
-
 	// Install or upgrade the Helm chart. Record the game server's state just before, so
 	// the readiness wait can tell this deploy's pods from the earlier ones.
 	deployBaseline := &envapi.DeployBaseline{}
@@ -652,7 +658,7 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 			useHelmChartVersion,
 			valuesFiles,
 			helmDefaultValues,
-			cliSetValues,
+			o.helmSetValues,
 			helmRequiredValues,
 			5*time.Minute,
 			validateJsonSchema,

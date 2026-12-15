@@ -219,3 +219,20 @@ func TestValidateDeployBuildFlags(t *testing.T) {
 		})
 	}
 }
+
+// Extra Helm arguments are parsed in Prepare, so a mistake such as a docker
+// build argument fails before the environment is resolved or an image is built.
+func TestDeployServer_PrepareParsesHelmExtraArgs(t *testing.T) {
+	o := deployGameServerOpts{flagBuild: true, extraArgs: []string{"--build-arg", "FOO=bar"}}
+	if err := o.Prepare(&cobra.Command{}, nil); !clierrors.IsUsageError(err) {
+		t.Fatalf("want a usage error for an unknown Helm flag, got %v", err)
+	}
+
+	o = deployGameServerOpts{extraArgs: []string{"--set", "replicas=2"}}
+	if err := o.Prepare(&cobra.Command{}, nil); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if o.helmSetValues["replicas"] != int64(2) {
+		t.Errorf("helmSetValues = %v, want replicas=2", o.helmSetValues)
+	}
+}
