@@ -210,7 +210,7 @@ environments:
   - name: Old # retain name comment
     humanId: blue-game-dev
     type: staging
-    stackDomain: a.example.com
+    stackDomain: A.Example.com. # retain stack
     aliases: [mine] # retain alias
     serverValuesFile: server.yaml
     botclientValuesFile: bot.yaml
@@ -221,6 +221,7 @@ environments:
     stackDomain: local.example.com
 `
 	const env = `{"environmentId":"blue-game-dev","name":"Updated","environmentType":"development","stackDomain":"a.example.com","hostingType":"self-hosted"}`
+	equivalent := strings.Replace(env, "a.example.com", "A.Example.com.", 1)
 	other := strings.Replace(env, "a.example.com", "b.example.com", 1)
 	for _, tc := range []struct {
 		name, body string
@@ -230,6 +231,7 @@ environments:
 		{"restricted", `{"environments":[` + env + "," + other + `]}`, 200, false},
 		{"empty", `{"environments":[]}`, 200, false},
 		{"duplicate", `{"environments":[` + env + "," + env + `]}`, 200, true},
+		{"equivalent stacks", `{"environments":[` + env + "," + equivalent + `]}`, 200, true},
 		{"invisible", `{"code":"PROJECT_NOT_FOUND","message":"hidden"}`, 404, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -265,7 +267,7 @@ environments:
 				}
 				return
 			}
-			for _, comment := range []string{"# Local project", "# retain name comment", "# retain alias"} {
+			for _, comment := range []string{"# Local project", "# retain name comment", "# retain alias", "# retain stack"} {
 				if !strings.Contains(string(got), comment) {
 					t.Errorf("missing %s:\n%s", comment, got)
 				}
@@ -297,11 +299,13 @@ func TestSyncUnresolvedLocalStack(t *testing.T) {
 `,
 		`environments:
   - name: One
+    type: development
     humanId: blue-game-dev
     stackDomain: a.example.com
   - name: Two
     humanId: blue-game-dev
-    stackDomain: a.example.com
+    type: development
+    stackDomain: A.Example.com.
 `,
 	} {
 		got, err := updateEnvironmentsInYAML(t, input, []portalapi.EnvironmentInfo{{Name: "Visible", HumanID: "blue-game-dev", StackDomain: "a.example.com", Type: "production", HostingType: "self-hosted"}})

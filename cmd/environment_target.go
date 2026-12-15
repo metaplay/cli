@@ -209,7 +209,7 @@ func inspectEnvironmentUUID(client *portalapi.Client, projectUUID, projectID, ta
 
 // DNS names are case insensitive and may end with the root label.
 func sameStackDomain(a, b string) bool {
-	return strings.EqualFold(strings.TrimSuffix(a, "."), strings.TrimSuffix(b, "."))
+	return portalapi.StackDomainKey(a) == portalapi.StackDomainKey(b)
 }
 
 func liveEnvironmentMatches(project *portalapi.GetProjectEnvironmentStatusResponse, projectName string, checkout *environmentCheckout, target string) ([]portalapi.EnvironmentInfo, error) {

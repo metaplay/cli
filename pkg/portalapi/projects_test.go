@@ -150,3 +150,22 @@ func TestFetchUserOrgsAndProjectsInvalidUUIDs(t *testing.T) {
 		}
 	}
 }
+
+func TestFetchEnvironmentsByHumanID_EquivalentStacks(t *testing.T) {
+	other := strings.Replace(detailsJSON, "a.example.com", "A.Example.com.", 1)
+	c := environmentClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"environments":[%s,%s]}`, detailsJSON, other)
+	})
+	if _, err := c.FetchEnvironmentsByHumanID("blue-game-dev", ""); err == nil || !strings.Contains(err.Error(), "multiple environments match") {
+		t.Fatalf("expected duplicate stack error, got %v", err)
+	}
+}
+
+func TestStackDomainKey(t *testing.T) {
+	if StackDomainKey("İ.example.com") == StackDomainKey("i.example.com") {
+		t.Error("non-ASCII letter matched ASCII i")
+	}
+	if StackDomainKey("a.example.com..") == StackDomainKey("a.example.com") {
+		t.Error("ignored more than one trailing dot")
+	}
+}

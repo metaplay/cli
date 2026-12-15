@@ -554,7 +554,7 @@ func validateEnvironmentSelectors(config *ProjectConfig) error {
 	// Validate environments.
 	seenEnvironments := make(map[[2]string]bool)
 	for endNdx, envConfig := range config.Environments {
-		key := [2]string{envConfig.HumanID, envConfig.StackDomain}
+		key := [2]string{envConfig.HumanID, portalapi.StackDomainKey(envConfig.StackDomain)}
 		if seenEnvironments[key] {
 			return fmt.Errorf("multiple environments match %q on stack %q", envConfig.HumanID, envConfig.StackDomain)
 		}
