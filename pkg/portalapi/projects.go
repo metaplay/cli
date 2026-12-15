@@ -7,6 +7,7 @@ package portalapi
 import (
 	"fmt"
 	"net/url"
+	"strings"
 
 	"sigs.k8s.io/json"
 )
@@ -90,6 +91,17 @@ func (c *Client) FetchUserOrgsAndProjects() ([]OrganizationWithProjects, error) 
 	return orgs, nil
 }
 
+// StackDomainKey returns a DNS comparison key ignoring ASCII case and one final root dot.
+// Keep the original domain for Portal requests and configuration values.
+func StackDomainKey(domain string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + ('a' - 'A')
+		}
+		return r
+	}, strings.TrimSuffix(domain, "."))
+}
+
 // FetchProjectEnvironments returns visible environments by project human ID.
 func (c *Client) FetchProjectEnvironments(projectID string) ([]EnvironmentInfo, error) {
 	result, err := c.ListProjectEnvironments(projectID)
@@ -99,7 +111,7 @@ func (c *Client) FetchProjectEnvironments(projectID string) ([]EnvironmentInfo, 
 	envs := make([]EnvironmentInfo, len(result.Environments))
 	seen := make(map[[2]string]bool)
 	for i, e := range result.Environments {
-		key := [2]string{e.EnvironmentId, e.StackDomain}
+		key := [2]string{e.EnvironmentId, StackDomainKey(e.StackDomain)}
 		if seen[key] {
 			return nil, fmt.Errorf("multiple environments match %q on stack %q", e.EnvironmentId, e.StackDomain)
 		}
@@ -174,10 +186,11 @@ func (c *Client) FetchEnvironmentsByHumanID(humanID, stackDomain string) ([]Envi
 		if e.EnvironmentId != humanID || (stackDomain != "" && e.StackDomain != stackDomain) {
 			return nil, fmt.Errorf("unexpected environment ID or stack in Portal response")
 		}
-		if seen[e.StackDomain] {
+		key := StackDomainKey(e.StackDomain)
+		if seen[key] {
 			return nil, fmt.Errorf("multiple environments match %q on stack %q", humanID, e.StackDomain)
 		}
-		seen[e.StackDomain] = true
+		seen[key] = true
 		envs[i] = EnvironmentInfo{
 			UID:         e.EnvironmentUuid.String(),
 			ProjectUID:  e.ProjectUuid.String(),

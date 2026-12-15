@@ -901,4 +901,8 @@ func TestRenderProjectConfigYAML_MultipleStacks(t *testing.T) {
 	if e, err := config.FindEnvironmentConfig("second"); err != nil || e.StackDomain != "b.example.com" || e.HostingType != "self-hosted" {
 		t.Fatalf("resolved %+v, %v", e, err)
 	}
+	config.Environments[1].StackDomain = "A.Example.com."
+	if err := validateEnvironmentSelectors(config); err == nil || !strings.Contains(err.Error(), "multiple environments match") {
+		t.Fatalf("expected duplicate stack error, got %v", err)
+	}
 }

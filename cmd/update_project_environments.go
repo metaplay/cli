@@ -174,12 +174,12 @@ func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project 
 		if err := yaml.NodeToValue(mapping, &env); err != nil {
 			return fmt.Errorf("read environment at index %d: %w", i, err)
 		}
-		k := key{env.HumanID, env.StackDomain}
-		if k.id == "" || k.stack == "" {
+		k := key{env.HumanID, portalapi.StackDomainKey(env.StackDomain)}
+		if env.HumanID == "" || env.StackDomain == "" {
 			return fmt.Errorf("environment at index %d requires humanId and stackDomain", i)
 		}
 		if local[k] != nil {
-			return fmt.Errorf("multiple local environments match %q on stack %q", k.id, k.stack)
+			return fmt.Errorf("multiple local environments match %q on stack %q", env.HumanID, env.StackDomain)
 		}
 		local[k] = mapping
 	}
@@ -207,7 +207,7 @@ func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project 
 		}
 
 		fresh := envAST.Docs[0].Body.(*ast.MappingNode)
-		existing := local[key{portalEnv.HumanID, portalEnv.StackDomain}]
+		existing := local[key{portalEnv.HumanID, portalapi.StackDomainKey(portalEnv.StackDomain)}]
 		if existing == nil {
 			envsSeqNode.Values = append(envsSeqNode.Values, fresh)
 			log.Info().Msgf("%s Add environment %s on %s", styles.RenderSuccess("+"), portalEnv.HumanID, portalEnv.StackDomain)
