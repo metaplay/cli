@@ -45,11 +45,6 @@ type deployGameServerOpts struct {
 	buildFlags              serverImageBuildFlags
 }
 
-// deployWithBuildTokenValidity is how long the access token must stay valid when
-// 'deploy server --build' starts. The StackAPI client keeps the token it is
-// created with, and the build runs before the deploy uses it.
-const deployWithBuildTokenValidity = 1 * time.Hour
-
 func init() {
 	o := deployGameServerOpts{}
 
@@ -162,13 +157,8 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 		return err
 	}
 
-	// Resolve project and environment. With --build, or when the image picker
-	// may choose a new build, the token must outlive the build.
-	tokenValidFor := time.Duration(0)
-	if o.flagBuild || o.argImageNameTag == "" {
-		tokenValidFor = deployWithBuildTokenValidity
-	}
-	envConfig, tokenSet, err := resolveEnvironmentValidFor(cmd.Context(), project, o.argEnvironment, tokenValidFor)
+	// Resolve project and environment.
+	envConfig, tokenSet, err := resolveEnvironment(cmd.Context(), project, o.argEnvironment)
 	if err != nil {
 		return err
 	}
@@ -231,7 +221,7 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 
 	switch {
 	case build != nil:
-		o.argImageNameTag = build.imageName
+		o.argImageNameTag = build.params.imageName
 	case o.argImageNameTag == "latest-local":
 		// Resolve the local docker images matching project human ID.
 		localImages, err := envapi.ReadLocalDockerImagesByProjectID(cmd.Context(), project.Config.ProjectHumanID)
@@ -249,32 +239,13 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 		o.argImageNameTag = localImages[0].RepoTag
 	}
 
-	// Resolve image tag and metadata from the local or remote image. An image
-	// built with --build is resolved after the build.
+	// Resolve image tag and metadata. An image built with --build is resolved after the build.
 	useLocalImage := strings.Contains(o.argImageNameTag, ":")
 	var imageTag string
 	var imageInfo *envapi.MetaplayImageInfo
-	resolveImage := func() error {
-		if useLocalImage {
-			// Resolve metadata from local image.
-			imageInfo, err = envapi.ReadLocalDockerImageMetadata(cmd.Context(), o.argImageNameTag)
-			if err != nil {
-				return err
-			}
-
-			// Extract the tag part.
-			imageTag, err = extractDockerImageTag(o.argImageNameTag)
-			return err
-		}
-
-		imageTag = o.argImageNameTag
-
-		// Fetch the image info from the remote docker image.
-		imageInfo, err = imageRepository.FetchImageMetadata(imageRepository.Reference(imageTag))
-		return err
-	}
 	if build == nil {
-		if err := resolveImage(); err != nil {
+		imageTag, imageInfo, err = resolveDeployImage(cmd.Context(), o.argImageNameTag, imageRepository)
+		if err != nil {
 			return err
 		}
 	}
@@ -325,7 +296,7 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 	if build != nil {
 		if o.flagDryRun {
 			log.Info().Msg(styles.RenderMuted("Dry-run mode: skipping image build"))
-			imageTag, err = extractDockerImageTag(build.imageName)
+			imageTag, err = extractDockerImageTag(build.params.imageName)
 			if err != nil {
 				return err
 			}
@@ -338,15 +309,21 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 			log.Info().Msg("")
 			log.Info().Msg(styles.RenderTitle("Build Docker Image"))
 			log.Info().Msg("")
-			build.printSummary()
 			if err := build.run(cmd.Context()); err != nil {
 				return err
 			}
-			log.Info().Msg("")
-			log.Info().Msgf("✅ %s %s", styles.RenderSuccess("Successfully built docker image"), styles.RenderTechnical(build.imageName))
-			if err := resolveImage(); err != nil {
+			imageTag, imageInfo, err = resolveDeployImage(cmd.Context(), o.argImageNameTag, imageRepository)
+			if err != nil {
 				return err
 			}
+
+			// The StackAPI client keeps the token it was created with, which may
+			// have expired during the build: take the current one, refreshed if needed.
+			_, tokenSet, err = resolveEnvironment(cmd.Context(), project, envConfig.HumanID)
+			if err != nil {
+				return err
+			}
+			targetEnv = envapi.NewTargetEnvironment(tokenSet, envConfig.StackDomain, envConfig.HumanID)
 		}
 	}
 
@@ -695,6 +672,21 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 	return nil
 }
 
+// resolveDeployImage returns the tag and metadata of the image to deploy: a local
+// image when nameTag includes a name ('mygame:TAG'), otherwise one already in repo.
+func resolveDeployImage(ctx context.Context, nameTag string, repo *envapi.EnvironmentImageRepository) (string, *envapi.MetaplayImageInfo, error) {
+	if strings.Contains(nameTag, ":") {
+		imageInfo, err := envapi.ReadLocalDockerImageMetadata(ctx, nameTag)
+		if err != nil {
+			return "", nil, err
+		}
+		imageTag, err := extractDockerImageTag(nameTag)
+		return imageTag, imageInfo, err
+	}
+	imageInfo, err := repo.FetchImageMetadata(repo.Reference(nameTag))
+	return nameTag, imageInfo, err
+}
+
 // selectDockerImageInteractively lets the user choose a local image of the
 // project. With offerBuild, the list starts with an entry to build a new image,
 // and choosing it returns buildNew instead of an image.
@@ -834,7 +826,7 @@ func validateDeployBuildFlags(build bool, imageArg string, buildFlags serverImag
 		}
 		return buildFlags.validate()
 	}
-	for _, name := range serverImageBuildFlagNames {
+	for _, name := range serverImageBuildFlagNames() {
 		if flags.Changed(name) {
 			return clierrors.NewUsageErrorf("--%s requires --build", name).
 				WithSuggestion("Add --build to build the image before deploying it")

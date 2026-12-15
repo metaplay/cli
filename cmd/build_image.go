@@ -48,8 +48,14 @@ type serverImageBuildFlags struct {
 	flagBuildNumber   string
 }
 
-// serverImageBuildFlagNames are the names of the flags registered by addServerImageBuildFlags.
-var serverImageBuildFlagNames = []string{"engine", "architecture", "commit-id", "build-number"}
+// serverImageBuildFlagNames are the names of the flags addServerImageBuildFlags registers.
+func serverImageBuildFlagNames() []string {
+	flags := pflag.NewFlagSet("", pflag.ContinueOnError)
+	addServerImageBuildFlags(flags, &serverImageBuildFlags{})
+	names := []string{}
+	flags.VisitAll(func(flag *pflag.Flag) { names = append(names, flag.Name) })
+	return names
+}
 
 func addServerImageBuildFlags(flags *pflag.FlagSet, f *serverImageBuildFlags) {
 	flags.StringVar(&f.flagEngine, "engine", "buildx", "Docker build engine to use ('buildx' or 'buildkit' [deprecated])")
@@ -61,7 +67,7 @@ func addServerImageBuildFlags(flags *pflag.FlagSet, f *serverImageBuildFlags) {
 // validate refuses an unknown build engine or architecture, and several
 // architectures with an engine that cannot build them at once.
 func (f serverImageBuildFlags) validate() error {
-	if _, err := resolveBuildEngine(f.flagEngine); err != nil {
+	if err := validateBuildEngine(f.flagEngine); err != nil {
 		return clierrors.WrapUsageError(err, "Invalid Docker build engine").
 			WithSuggestion("Use --engine=buildx (buildkit is deprecated)")
 	}
@@ -179,16 +185,13 @@ func (o *buildImageOpts) Run(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	build.printSummary()
 	if err := build.run(ctx); err != nil {
 		return err
 	}
 
 	log.Info().Msg("")
-	log.Info().Msgf("✅ %s %s", styles.RenderSuccess("Successfully built docker image"), styles.RenderTechnical(build.imageName))
-	log.Info().Msg("")
 	log.Info().Msg("You can deploy the image to a cloud environment using:")
-	log.Info().Msgf(styles.RenderTechnical("  metaplay deploy server ENVIRONMENT %s"), build.imageName)
+	log.Info().Msgf(styles.RenderTechnical("  metaplay deploy server ENVIRONMENT %s"), build.params.imageName)
 
 	envsIDs := []string{}
 	for _, env := range project.Config.Environments {
@@ -203,7 +206,6 @@ func (o *buildImageOpts) Run(cmd *cobra.Command) error {
 // whose tools have been checked, ready to run.
 type serverImageBuild struct {
 	params             buildDockerImageParams
-	imageName          string
 	sdkVersion         string
 	commitIDBadge      string
 	buildNumberBadge   string
@@ -291,14 +293,12 @@ func prepareServerImageBuild(ctx context.Context, project *metaproj.MetaplayProj
 		log.Warn().Msgf("Warning: Failed to check Docker version: %v", err)
 	}
 
-	buildEngine := flags.flagEngine
-
 	if flags.flagEngine == "buildkit" {
 		log.Warn().Msgf("%s --engine=buildkit is deprecated and will be removed in a future release. Migrate to buildx (the default).", styles.RenderWarning("Deprecation:"))
 	}
 
 	// Check that the build engine is available.
-	err = checkBuildEngineAvailable(ctx, buildEngine)
+	err = checkBuildEngineAvailable(ctx, flags.flagEngine)
 	if err != nil {
 		return nil, err
 	}
@@ -325,13 +325,12 @@ func prepareServerImageBuild(ctx context.Context, project *metaproj.MetaplayProj
 		params: buildDockerImageParams{
 			project:     project,
 			imageName:   imageName,
-			buildEngine: buildEngine,
+			buildEngine: flags.flagEngine,
 			platforms:   platforms,
 			commitID:    commitID,
 			buildNumber: buildNumber,
 			extraArgs:   extraArgs,
 		},
-		imageName:          imageName,
 		sdkVersion:         sdkMetadata.SdkVersion.String(),
 		commitIDBadge:      commitIDBadge,
 		buildNumberBadge:   buildNumberBadge,
@@ -340,21 +339,26 @@ func prepareServerImageBuild(ctx context.Context, project *metaproj.MetaplayProj
 	}, nil
 }
 
-// printSummary prints what is about to be built.
+// run prints what is about to be built, builds it, and reports success.
+func (b *serverImageBuild) run(ctx context.Context) error {
+	b.printSummary()
+	if err := buildDockerImage(ctx, b.params); err != nil {
+		return err
+	}
+	log.Info().Msg("")
+	log.Info().Msgf("✅ %s %s", styles.RenderSuccess("Successfully built docker image"), styles.RenderTechnical(b.params.imageName))
+	return nil
+}
+
 func (b *serverImageBuild) printSummary() {
 	log.Info().Msgf("Project ID:          %s", styles.RenderTechnical(b.params.project.Config.ProjectHumanID))
 	log.Info().Msgf("Metaplay SDK:        %s", styles.RenderTechnical(b.sdkVersion))
-	log.Info().Msgf("Docker image:        %s", styles.RenderTechnical(b.imageName))
+	log.Info().Msgf("Docker image:        %s", styles.RenderTechnical(b.params.imageName))
 	log.Info().Msgf("Commit ID            %s %s", styles.RenderTechnical(b.params.commitID), b.commitIDBadge)
 	log.Info().Msgf("Build number:        %s %s", styles.RenderTechnical(b.params.buildNumber), b.buildNumberBadge)
 	log.Info().Msgf("Target platform(s):  %s", styles.RenderTechnical(strings.Join(b.params.platforms, ", ")))
 	log.Info().Msgf("Docker version:      %s %s", styles.RenderTechnical(b.dockerVersionStr), b.dockerVersionBadge)
 	log.Info().Msgf("Docker build engine: %s", styles.RenderTechnical(b.params.buildEngine))
-}
-
-// run builds the image.
-func (b *serverImageBuild) run(ctx context.Context) error {
-	return buildDockerImage(ctx, b.params)
 }
 
 // Find the first non-empty environment variable from a list of keys.
@@ -368,15 +372,12 @@ func detectEnvVar(keys []string) string {
 	return ""
 }
 
-func resolveBuildEngine(engine string) (string, error) {
+func validateBuildEngine(engine string) error {
 	validBuildEngines := []string{"buildx", "buildkit"}
-
-	// Check that the specified engine is valid
 	if slices.Contains(validBuildEngines, engine) {
-		return engine, nil
+		return nil
 	}
-
-	return "", fmt.Errorf("invalid Docker build engine '%s', must be one of: %v", engine, validBuildEngines)
+	return fmt.Errorf("invalid Docker build engine '%s', must be one of: %v", engine, validBuildEngines)
 }
 
 // runCommandAndDiscardOutput runs a command for its exit status only. On failure, the error
