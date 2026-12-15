@@ -56,6 +56,8 @@ func init() {
 			The project ID is what 'projectID' in metaplay-project.yaml refers to. When run in a
 			project directory, the text output marks that project with '*'.
 
+			The tier is 'free' or 'pro'. Every paid project type is shown as 'pro'.
+
 			With '--format=json', the output also includes 'organizationUuid' and 'projectUuid'
 			when the portal provides them. 'projectId' remains the human-readable ID.
 
@@ -216,7 +218,7 @@ func orgListItems(orgs []portalapi.OrganizationWithProjects) []orgListItem {
 				ProjectID:   project.HumanID,
 				ProjectUUID: project.UUID,
 				Name:        project.Name,
-				Tier:        string(project.Type),
+				Tier:        projectTierLabel(project.Type),
 			})
 		}
 		items = append(items, orgListItem{
@@ -242,21 +244,30 @@ func projectsSummary(numProjects, numOrgs int) string {
 }
 
 var projectListColumns = []textColumn{
-	{"PROJECT ID", styles.RenderTechnical},
 	{"NAME", nil},
+	{"PROJECT ID", styles.RenderTechnical},
 	{"TIER", nil},
+}
+
+// projectTierLabel reduces the portal's project types to the two tiers a
+// developer chooses between. Every paid type reads as "pro".
+func projectTierLabel(tier portalapi.ProjectTier) string {
+	if tier == portalapi.ProjectTierFree {
+		return "free"
+	}
+	return "pro"
 }
 
 // projectsTable returns a row per project, and whether one of them was marked
 // as the current project.
 func projectsTable(projects []portalapi.ProjectInfo, currentProjectID string) (rows [][]string, marked bool) {
 	for _, project := range projects {
-		id := project.HumanID
-		if currentProjectID != "" && id == currentProjectID {
-			id += " *"
+		name := project.Name
+		if currentProjectID != "" && project.HumanID == currentProjectID {
+			name += " *"
 			marked = true
 		}
-		rows = append(rows, []string{id, project.Name, string(project.Type)})
+		rows = append(rows, []string{name, project.HumanID, projectTierLabel(project.Type)})
 	}
 	return rows, marked
 }

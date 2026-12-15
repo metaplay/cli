@@ -149,7 +149,7 @@ func TestGetProjectEnvironmentStatus_FreeOption(t *testing.T) {
 	for _, option := range []string{available, blocked, strings.Replace(blocked, occupant, "", 1)} {
 		got, err := get(t, option)
 		if err != nil || got.FreeOption == nil {
-			t.Fatalf("expected Free offer, got %v", err)
+			t.Fatalf("expected free offer, got %v", err)
 		}
 		if option != available {
 			q := got.FreeOption.Quota
@@ -181,7 +181,7 @@ func TestGetProjectEnvironmentStatus_FreeOption(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := get(t, strings.Replace(tc.option, tc.field, tc.replacement, 1)); err == nil {
-				t.Error("accepted invalid Free offer")
+				t.Error("accepted invalid free offer")
 			}
 		})
 	}

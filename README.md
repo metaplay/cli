@@ -74,21 +74,25 @@ Older Portals may omit either UUID.
 ### Inspect Cloud Environments
 
 Run `metaplay get env` in a project to see infrastructure and game server
-status side by side. Outside a checkout, use the project UUID from
-`metaplay get projects --format=json`.
+status side by side. Outside a checkout, name the project with its ID from
+`metaplay get projects`.
 
 ```bash
-metaplay get env --project-uuid "$PROJECT_UUID" --format=json
-metaplay get env --project-uuid "$PROJECT_UUID" --available
-metaplay get environment "$ENVIRONMENT_UUID" --details
+metaplay get env --project-id blue-game
+metaplay get env "QA East" --project-id blue-game
+metaplay get env blue-game-qa --details
+metaplay get env --project-id blue-game --available
 ```
 
-The first command lists each environment's `environmentUuid`. Use that UUID
-to inspect one environment, even before its first server deployment.
-`--available` shows capacity and reasons a choice may be unavailable.
+The first command lists each environment's display name and ID. Inspect one
+by ID, display name or UUID, even before its first server deployment.
 `--details` also contacts the stack for endpoints, ports and infrastructure
-details. For direct inspection with a project-specific login, use
-`metaplay get environment-info`.
+details. `--available` lists what can be created, by a label such as
+`development-small`, and the reasons a choice may be unavailable. For direct
+inspection with a project-specific login, use `metaplay get environment-info`.
+
+Scripts should add `--format=json` and select by UUID with `--project-uuid`
+and the `environmentUuid` of each listed environment.
 
 In JSON mode, check `partial` on a successful listing or inspection. A
 missing observation can leave part of the status unknown. A failed command
@@ -98,21 +102,27 @@ and 2 for usage errors. These commands leave project files untouched.
 
 ### Create a Cloud Environment
 
-Run `metaplay create env` to choose an available environment and confirm its
-name. For automation, select a project and use the exact option ID shown by
-the Portal for that project.
+Run `metaplay create env` in a terminal to pick the kind of environment, name
+it and confirm. Options are named by family and size, such as
+`development-small`. `metaplay get env --available` lists them for a project.
 
 ```bash
-metaplay get env --project-uuid "$PROJECT_UUID" --available --format=json
-metaplay create env --project-uuid "$PROJECT_UUID" --option-id "$OPTION_ID" \
-  --name "QA East" --yes --format=json
+metaplay create env --project-id blue-game
+metaplay create env --project-id blue-game --option development-small \
+  --name "QA East" --yes
 ```
 
-An `accepted` receipt means provisioning has started. Run the returned
-`inspectCommand` to check readiness. Once ready, run
-`metaplay update project-environments` in your checkout to update local files.
-If you see `CREATION_UNCERTAIN`, inspect the project before doing anything
-else. Resubmitting can consume additional capacity.
+Scripts add `--format=json` and can select the project by UUID. If two options
+of a project share a label, pass the `optionId` of the one you mean to
+`--option`.
+
+The command returns once provisioning has started, which can take 10–15
+minutes. Check progress with `metaplay get env` and the environment ID. Once
+it is ready, run `metaplay update project-environments` in your checkout to
+update local files. In JSON, the receipt has the status `accepted` and an
+`inspectCommand`. If you see `CREATION_UNCERTAIN`, inspect the project before
+doing anything else. Running the command again can create a second
+environment.
 
 ### Integrate Metaplay SDK to Your Game
 

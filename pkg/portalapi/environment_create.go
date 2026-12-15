@@ -38,7 +38,7 @@ func (c *Client) CreateProjectEnvironment(ctx context.Context, projectUUID strin
 	endpoint := c.httpClient.BaseURL + "/api/cli/v1/projects/" + projectUUID + "/environments"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return nil, errors.New("invalid Portal endpoint")
+		return nil, errors.New("invalid portal endpoint")
 	}
 	req.GetBody = nil // Never replay the creation payload.
 	status, body, err := c.environmentRequestOnce(req)
@@ -121,7 +121,7 @@ func (c *Client) ReconcileProjectEnvironmentStatus(ctx context.Context, projectU
 	endpoint := c.httpClient.BaseURL + "/api/cli/v1/projects/" + projectUUID + "/environment-status"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, errors.New("invalid Portal endpoint")
+		return nil, errors.New("invalid portal endpoint")
 	}
 	status, body, err := c.environmentRequestOnce(req)
 	if err != nil {
@@ -132,7 +132,7 @@ func (c *Client) ReconcileProjectEnvironmentStatus(ctx context.Context, projectU
 	}
 	var result projectStatus
 	if result.UnmarshalJSON(body) != nil {
-		return nil, errors.New("invalid project status from Portal")
+		return nil, errors.New("invalid project status from portal")
 	}
 	return result.forProject(projectUUID)
 }
@@ -155,12 +155,12 @@ func (c *Client) environmentRequestOnce(req *http.Request) (int, []byte, error) 
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, nil, errors.New("request to Portal failed")
+		return 0, nil, errors.New("request to portal failed")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return 0, nil, errors.New("failed to read Portal response")
+		return 0, nil, errors.New("failed to read portal response")
 	}
 	return resp.StatusCode, body, nil
 }

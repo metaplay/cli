@@ -81,8 +81,8 @@ func TestOrgListItems_GroupsByOrgWithCLIFieldNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := `[{"organization":"Acme Games","role":"owner","projects":[` +
-		`{"projectId":"fancy-gorgeous-bear","name":"Card Battler","tier":"pre-launch"},` +
-		`{"projectId":"quick-red-fox","name":"Space Miners","tier":"production"}]},` +
+		`{"projectId":"fancy-gorgeous-bear","name":"Card Battler","tier":"pro"},` +
+		`{"projectId":"quick-red-fox","name":"Space Miners","tier":"pro"}]},` +
 		`{"organization":"empty org","role":"member","projects":[]}]`
 	if string(out) != want {
 		t.Errorf("json = %s\nwant   %s", out, want)
@@ -113,8 +113,8 @@ func TestProjectsTable_MarksCurrentProject(t *testing.T) {
 
 	rows, marked := projectsTable(projects, "fancy-gorgeous-bear")
 	want := [][]string{
-		{"quick-red-fox", "Space Miners", "production"},
-		{"fancy-gorgeous-bear *", "Card Battler", "pre-launch"},
+		{"Space Miners", "quick-red-fox", "pro"},
+		{"Card Battler *", "fancy-gorgeous-bear", "pro"},
 	}
 	if !reflect.DeepEqual(rows, want) || !marked {
 		t.Errorf("rows = %q, marked = %v\nwant   %q, true", rows, marked, want)
@@ -230,7 +230,7 @@ func TestGetProjects_JSONOutsideProject(t *testing.T) {
 			]}
 		]}`
 	const want = `[{"organization":"Acme","organizationUuid":"11111111-1111-4111-8111-111111111111","role":"member","projects":[` +
-		`{"projectId":"blue-game","projectUuid":"22222222-2222-4222-8222-222222222222","name":"Demo","tier":"pre-launch"}]},` +
+		`{"projectId":"blue-game","projectUuid":"22222222-2222-4222-8222-222222222222","name":"Demo","tier":"pro"}]},` +
 		`{"organization":"Zulu","organizationUuid":"33333333-3333-4333-8333-333333333333","role":"admin","projects":[]}]`
 	for _, tc := range []struct {
 		name                      string
@@ -303,7 +303,7 @@ func TestGetProjectsAndChooseProject(t *testing.T) {
 	if err := json.Compact(&compact, buf.Bytes()); err != nil {
 		t.Fatal(err)
 	}
-	if compact.String() != `[{"organization":"Acme","role":"member","projects":[{"projectId":"blue-game","name":"Demo","tier":"pre-launch"}]},{"organization":"Zulu","role":"admin","projects":[]}]` {
+	if compact.String() != `[{"organization":"Acme","role":"member","projects":[{"projectId":"blue-game","name":"Demo","tier":"pro"}]},{"organization":"Zulu","role":"admin","projects":[]}]` {
 		t.Errorf("got %s", buf.String())
 	}
 	if project, err := chooseOrgAndProject(client, "blue-game"); err != nil || project.HumanID != "blue-game" || project.Type != portalapi.ProjectTierPreLaunch {

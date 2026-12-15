@@ -5,6 +5,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -15,6 +16,9 @@ import (
 	"github.com/metaplay/cli/pkg/styles"
 	"github.com/rs/zerolog/log"
 )
+
+// ErrSelectionCanceled reports that a list dialog closed without a choice.
+var ErrSelectionCanceled = errors.New("selection canceled")
 
 // Cached style for selected list item
 var selectedStyle = lipgloss.NewStyle().Foreground(styles.ColorOrange)
@@ -254,7 +258,7 @@ func chooseFromListWithSubtitle(title string, subtitle string, items []list.Item
 	}
 	selectedItem := finalM.selected
 	if selectedItem == nil {
-		return -1, fmt.Errorf("selection canceled")
+		return -1, ErrSelectionCanceled
 	}
 	return selectedItem.index, nil
 }
@@ -388,7 +392,7 @@ func ChooseMultipleFromListDialogWithDefaults[TItem any](
 		return nil, finalM.err
 	}
 	if !finalM.done {
-		return nil, fmt.Errorf("selection canceled")
+		return nil, ErrSelectionCanceled
 	}
 
 	// Collect selected items in order.
@@ -524,7 +528,7 @@ func ChooseFromListDialogMultiline[TItem any](
 		return nil, finalM.err
 	}
 	if finalM.selectedIndex < 0 {
-		return nil, fmt.Errorf("selection canceled")
+		return nil, ErrSelectionCanceled
 	}
 	return &items[finalM.selectedIndex], nil
 }

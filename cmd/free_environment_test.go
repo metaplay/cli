@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	freeFlags = " --free --name QA --yes"
+	freeFlags = " --option free --name QA --yes"
 	freeOffer = `{"family":"free","optionId":"small-option","availableCount":1,"blockers":[],"waitlistEligible":false}`
 	freeQuota = `"quota":{"used":2,"limit":2,"occupants":[{
 		"projectId":"other-game","projectUuid":"44444444-4444-4444-8444-444444444444",
@@ -32,10 +32,11 @@ func TestCreateFreeEnvironmentFlags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if flag := cmd.Flags().Lookup("free"); flag == nil || !flag.Hidden {
-		t.Error("expected a hidden --free flag")
+	// Free is one more option label. Help does not announce it before the portal offers it.
+	if cmd.Flags().Lookup("free") != nil || strings.Contains(cmd.Flags().FlagUsages(), "free") {
+		t.Error("expected no separate or advertised free flag")
 	}
-	for _, flags := range []string{createFlags + " --free", " --free --name QA", " --free --yes"} {
+	for _, flags := range []string{createFlags + " --option free", " --option free --name QA", " --option free --yes"} {
 		checkCreateFailure(t, runCreateEnvironment(t, createByUUID+flags, 2), "INVALID_ARGUMENT")
 	}
 	checkCreateFailure(t, runCreateEnvironment(t, createByUUID+freeFlags, 1,
@@ -134,8 +135,8 @@ func TestFreeEnvironmentAvailability(t *testing.T) {
 		name, option string
 		want         []string
 	}{
-		{"available", freeOffer, []string{"free", "small-option"}},
-		{"quota", `{"family":"free","availableCount":0,"blockers":["user_quota"],` + freeQuota + `}`, []string{"organization", "sleep", "delet", "other-game", "metaplay get env " + newEnv}},
+		{"available", freeOffer, []string{"free  "}},
+		{"quota", `{"family":"free","availableCount":0,"blockers":["user_quota"],` + freeQuota + `}`, []string{"free: you are using 2 of 2 free environments, counted across all your organizations.\n", "        demo (other-game-demo) in project other-game: sleeping\n", "        one more is in a project you cannot access.\n", "        to create another, delete one in the portal first.\n"}},
 		{"shared", `{"family":"free","availableCount":0,"blockers":["shared_capacity"],"waitlistEligible":true}`, []string{"shared", "waitlist"}},
 		{"verification", `{"family":"free","availableCount":0,"blockers":["verified_email_required"],"waitlistEligible":false}`, []string{"email"}},
 		{"role", `{"family":"free","availableCount":0,"blockers":["organization_role_required"],"waitlistEligible":false}`, []string{"organization"}},
@@ -163,7 +164,7 @@ func TestFreeEnvironmentAvailability(t *testing.T) {
 					return
 				}
 			}
-			t.Fatalf("missing Free option or blocker in %s", raw)
+			t.Fatalf("missing free option or blocker in %s", raw)
 		})
 	}
 }
@@ -200,7 +201,7 @@ func TestPaidSelectionOmitsFreeQuota(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out strings.Builder
-	_, _, err := readEnvironmentCreation(strings.NewReader("yes\n"), &out, &status, "paid-option", "QA", false, true)
+	_, _, err := readEnvironmentCreation(strings.NewReader("yes\n"), &out, nil, &status, "", "paid-option", "QA", false, true)
 	if err != nil || strings.Contains(out.String(), "other-game") || strings.Contains(out.String(), "quota") {
 		t.Fatal(err, out.String())
 	}
@@ -213,9 +214,11 @@ func TestFreeEnvironmentPicker(t *testing.T) {
 	}
 	for _, confirm := range []string{"yes", "no"} {
 		var out strings.Builder
-		option, name, err := readEnvironmentCreation(strings.NewReader("3\nQA\n"+confirm+"\n"), &out, &status, "", "", false, true)
-		if !strings.Contains(out.String(), `Create "QA" in project blue-game (free, option small-option)?`) {
-			t.Fatal(out.String())
+		var shown []string
+		// Free is the second item of the dialog, after the paid option.
+		option, name, err := readEnvironmentCreation(strings.NewReader("QA\n"+confirm+"\n"), &out, fakeOptionPicker(1, &shown), &status, "", "", "", false, true)
+		if len(shown) != 3 || shown[2] != "free (1 available)" || !strings.Contains(out.String(), `Create "QA" (free) in blue-game? [y/N]`) {
+			t.Fatal(shown, out.String())
 		}
 		if confirm == "no" {
 			requireCreationChoiceError(t, err, "CANCELLED")
@@ -229,8 +232,8 @@ func TestFreeEnvironmentPicker(t *testing.T) {
 
 func TestFreeProvisioningOutcomes(t *testing.T) {
 	for _, tc := range []struct{ code, expected, hint string }{
-		{"FREE_PROVISIONING_REFUSED", "FREE_PROVISIONING_REFUSED", "released"},
-		{"FREE_PROVISIONING_UNCERTAIN", "CREATION_UNCERTAIN", "Quota remains occupied"},
+		{"FREE_PROVISIONING_REFUSED", "FREE_PROVISIONING_REFUSED", "available again"},
+		{"FREE_PROVISIONING_UNCERTAIN", "CREATION_UNCERTAIN", "free quota stays in use"},
 	} {
 		status := createExchange{"GET " + statusPath, 200, withFreeOption(freeOffer)}
 		replies := []createExchange{{"GET /api/cli/v1/projects", 200, projectList}, status, {"POST " + createPath, 502, `{"code":"` + tc.code + `","message":"private-value"}`}}
