@@ -42,6 +42,12 @@ even changes that leave the Go types unchanged require regeneration.
 
 - [0001. Keep Portal models separate from command output](docs/adr/0001-portal-models-and-command-output.md)
 - [0002. Inspect live environments separately from game servers](docs/adr/0002-live-environment-inspection.md)
+- [0003. Submit an environment creation request once](docs/adr/0003-environment-creation.md)
+
+Environment name checks use the checked-in table under `internal/names`.
+To refresh it, unpack `slugify@1.6.9` and run
+`node internal/names/generate.mjs /path/to/package` with Node 26 and Go
+on the path. Review the table, license and name fixtures together.
 
 ### Run Locally
 

@@ -117,7 +117,7 @@ func (e *environmentOutput) observe(infra, server string, last *string) {
 func writeEnvironmentOverview(w io.Writer, status *portalapi.GetProjectEnvironmentStatusResponse, available bool, format string) error {
 	project := environmentProjectOutput{status.ProjectId, status.ProjectUuid.String()}
 	if available {
-		return writeAvailableEnvironments(w, project, status, format)
+		return writeAvailableEnvironments(w, status, format)
 	}
 	out := environmentOverviewOutput{
 		environmentProjectOutput: project, PortalURL: status.PortalUrl,
@@ -315,7 +315,8 @@ func collectEnvironmentOption(out *availableEnvironmentsOutput, option environme
 	out.Options = append(out.Options, option)
 }
 
-func writeAvailableEnvironments(w io.Writer, project environmentProjectOutput, status *portalapi.GetProjectEnvironmentStatusResponse, format string) error {
+func availableEnvironmentChoices(status *portalapi.GetProjectEnvironmentStatusResponse) availableEnvironmentsOutput {
+	project := environmentProjectOutput{status.ProjectId, status.ProjectUuid.String()}
 	out := availableEnvironmentsOutput{
 		environmentProjectOutput: project, PortalURL: status.PortalUrl,
 		Options: []environmentOptionOutput{}, Blockers: []environmentBlockerOutput{},
@@ -330,6 +331,11 @@ func writeAvailableEnvironments(w io.Writer, project environmentProjectOutput, s
 			out.block(environmentOptionOutput{}, reason)
 		}
 	}
+	return out
+}
+
+func writeAvailableEnvironments(w io.Writer, status *portalapi.GetProjectEnvironmentStatusResponse, format string) error {
+	out := availableEnvironmentChoices(status)
 	if format == "json" {
 		return writeEnvironmentJSON(w, out)
 	}

@@ -96,6 +96,24 @@ returns an `error` object with a `code`, `message` and `nextStep`. Exit codes
 are 0 for successful reads, including partial results, 1 for runtime errors
 and 2 for usage errors. These commands leave project files untouched.
 
+### Create a Cloud Environment
+
+Run `metaplay create env` to choose an available environment and confirm its
+name. For automation, select a project and use the exact option ID shown by
+the Portal for that project.
+
+```bash
+metaplay get env --project-uuid "$PROJECT_UUID" --available --format=json
+metaplay create env --project-uuid "$PROJECT_UUID" --option-id "$OPTION_ID" \
+  --name "QA East" --yes --format=json
+```
+
+An `accepted` receipt means provisioning has started. Run the returned
+`inspectCommand` to check readiness. Once ready, run
+`metaplay update project-environments` in your checkout to update local files.
+If you see `CREATION_UNCERTAIN`, inspect the project before doing anything
+else. Resubmitting can consume additional capacity.
+
 ### Integrate Metaplay SDK to Your Game
 
 You can add Metaplay SDK to your existing game using the integration wizard in the CLI by running:
