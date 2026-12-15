@@ -13,14 +13,16 @@ import (
 
 	"github.com/spf13/cobra"
 
-	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/pkg/common"
 	"github.com/metaplay/cli/pkg/metaproj"
 	"github.com/metaplay/cli/pkg/portalapi"
 	"github.com/metaplay/cli/pkg/styles"
 )
 
-const waitlistCommand = "metaplay update free-env-waitlist"
+const (
+	waitlistCommand     = "metaplay update free-env-waitlist"
+	waitlistJoinMessage = "You joined the free environment waitlist. No environment was created."
+)
 
 type updateFreeEnvironmentWaitlistOpts struct {
 	environmentCommandFlags
@@ -65,11 +67,8 @@ func (o *updateFreeEnvironmentWaitlistOpts) Prepare(cmd *cobra.Command, args []s
 	if err := o.validate(cmd); err != nil {
 		return err
 	}
-	usage := func(message string) error {
-		return reportEnvironmentError(cmd, o.flagFormat, clierrors.NewUsageError(message))
-	}
 	if len(args) != 0 || (o.flagJoin && o.flagLeave) {
-		return usage("Use --join or --leave alone, or neither to see whether you are on the waitlist")
+		return o.usage(cmd, "Use --join or --leave alone, or neither to see whether you are on the waitlist")
 	}
 	selectors := 0
 	for _, value := range []string{o.flagProjectUUID, o.flagProjectID, flagProjectConfigPath} {
@@ -78,16 +77,16 @@ func (o *updateFreeEnvironmentWaitlistOpts) Prepare(cmd *cobra.Command, args []s
 		}
 	}
 	if !o.flagJoin && selectors != 0 {
-		return usage("A project applies only to --join")
+		return o.usage(cmd, "A project applies only to --join")
 	}
 	if o.flagJoin && selectors != 1 {
-		return usage("With --join, specify one project with --project-id, --project-uuid or --project")
+		return o.usage(cmd, "With --join, specify one project with --project-id, --project-uuid or --project")
 	}
 	if flagProjectConfigPath != "" {
 		defer environmentOutputMode(o.flagFormat)()
 		checkout, err := readEnvironmentCheckout()
 		if err != nil || checkout == nil || metaproj.ValidateProjectID(checkout.ProjectID) != nil {
-			return usage("Specify a project directory whose metaplay-project.yaml has a valid projectID")
+			return o.usage(cmd, "Specify a project directory whose metaplay-project.yaml has a valid projectID")
 		}
 		o.flagProjectID = checkout.ProjectID
 	}
@@ -105,7 +104,9 @@ func (o *updateFreeEnvironmentWaitlistOpts) Run(cmd *cobra.Command) error {
 	ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 	defer cancel()
 	var signedUpAt *string
-	action := "status"
+	fail := func(action string, err error) error {
+		return writeEnvironmentFailure(cmd, o.flagFormat, waitlistFailure(err, action), false)
+	}
 	switch {
 	case o.flagJoin:
 		id := o.flagProjectUUID
@@ -119,42 +120,43 @@ func (o *updateFreeEnvironmentWaitlistOpts) Run(cmd *cobra.Command) error {
 			}
 			id = project.UUID
 		}
-		action = "join"
-		signup, joinErr := client.JoinFreeEnvironmentWaitlist(ctx, id)
-		err = joinErr
-		if err == nil {
-			signedUpAt = &signup.SignedUpAt
+		signup, err := client.JoinFreeEnvironmentWaitlist(ctx, id)
+		if err != nil {
+			return fail("join", err)
 		}
+		signedUpAt = &signup.SignedUpAt
 	case o.flagLeave:
-		action = "leave"
-		_, err = client.LeaveFreeEnvironmentWaitlist(ctx)
-	default:
-		status, getErr := client.GetFreeEnvironmentWaitlist(ctx)
-		err = getErr
-		if err == nil {
-			signedUpAt = status.SignedUpAt
+		if _, err := client.LeaveFreeEnvironmentWaitlist(ctx); err != nil {
+			return fail("leave", err)
 		}
+	default:
+		status, err := client.GetFreeEnvironmentWaitlist(ctx)
+		if err != nil {
+			return fail("status", err)
+		}
+		signedUpAt = status.SignedUpAt
 	}
-	if err != nil {
-		return writeEnvironmentFailure(cmd, o.flagFormat, waitlistFailure(err, action), false)
-	}
-	message := "You are not on the free environment waitlist."
 	leaveCommand := ""
 	if signedUpAt != nil {
 		leaveCommand = waitlistCommand + " --leave"
-		message = "You are on the free environment waitlist, since " + environmentTimeText(*signedUpAt) + "."
-		if o.flagJoin {
-			message = "You joined the free environment waitlist. No environment was created."
-		}
-	} else if o.flagLeave {
-		// The portal answers the same whether or not the account was on the list.
-		message = "You are no longer on the free environment waitlist."
 	}
 	if o.flagFormat == "json" {
 		return writeEnvironmentJSON(cmd.OutOrStdout(), struct {
 			SignedUpAt   *string `json:"signedUpAt"`
 			LeaveCommand string  `json:"leaveCommand,omitempty"`
 		}{signedUpAt, leaveCommand})
+	}
+	var message string
+	switch {
+	case o.flagJoin:
+		message = waitlistJoinMessage
+	case o.flagLeave:
+		// The portal answers the same whether or not the account was on the list.
+		message = "You are no longer on the free environment waitlist."
+	case signedUpAt != nil:
+		message = "You are on the free environment waitlist, since " + environmentTimeText(*signedUpAt) + "."
+	default:
+		message = "You are not on the free environment waitlist."
 	}
 	if leaveCommand != "" {
 		message += "\nTo leave, run " + styles.RenderPrompt(leaveCommand)

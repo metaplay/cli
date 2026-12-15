@@ -33,16 +33,19 @@ func offerFreeWaitlist(ctx context.Context, client *portalapi.Client, failure en
 	if ctx.Err() != nil || failure.Code != "FREE_SHARED_CAPACITY" || failure.Details == nil || !failure.Details.WaitlistEligible || !portalapi.IsValidUUID(failure.Details.ProjectUUID) {
 		return failure
 	}
+	withWaitlistFailure := func(action string, err error) environmentFailure {
+		problem := waitlistFailure(err, action)
+		failure.NextStep = problem.Message + " " + problem.NextStep
+		if problem.SupportURL != "" {
+			failure.SupportURL = problem.SupportURL
+		}
+		return failure
+	}
 	checkCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	membership, err := client.GetFreeEnvironmentWaitlist(checkCtx)
 	cancel()
 	if err != nil {
-		lookup := waitlistFailure(err, "status")
-		failure.NextStep = lookup.Message + " " + lookup.NextStep
-		if lookup.SupportURL != "" {
-			failure.SupportURL = lookup.SupportURL
-		}
-		return failure
+		return withWaitlistFailure("status", err)
 	}
 	leave := " To leave it, run '" + waitlistCommand + " --leave'."
 	if membership.SignedUpAt != nil {
@@ -59,16 +62,11 @@ func offerFreeWaitlist(ctx context.Context, client *portalapi.Client, failure en
 	joinCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if _, err := client.JoinFreeEnvironmentWaitlist(joinCtx, failure.Details.ProjectUUID); err != nil {
-		signup := waitlistFailure(err, "join")
-		failure.NextStep = signup.Message + " " + signup.NextStep
-		if signup.SupportURL != "" {
-			failure.SupportURL = signup.SupportURL
-		}
-		return failure
+		return withWaitlistFailure("join", err)
 	}
 	// Say so right away. The error that follows is about the environment, which was not created.
 	_, _ = fmt.Fprintln(out, "\n"+styles.RenderSuccess("You joined the free environment waitlist."))
-	failure.NextStep = "You joined the free environment waitlist. No environment was created." + leave
+	failure.NextStep = waitlistJoinMessage + leave
 	return failure
 }
 
