@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
 	clierrors "github.com/metaplay/cli/internal/errors"
@@ -109,7 +110,7 @@ func TestDeploy_PrepareRefusesWhatTheProjectConfigWould(t *testing.T) {
 			name: "deploy server",
 			prepare: func(chartRepository string, valuesPaths []string) error {
 				o := deployGameServerOpts{flagHelmChartRepository: chartRepository, flagHelmValuesPaths: valuesPaths}
-				return o.Prepare(nil, nil)
+				return o.Prepare(&cobra.Command{}, nil)
 			},
 		},
 		{
@@ -171,5 +172,67 @@ func TestDeploy_ValuesFlagIsRepeatable(t *testing.T) {
 				t.Errorf("--values = %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+// --build names its own image, so an image argument is refused with it. The
+// image build flags are validated with it, and refused without it.
+func TestValidateDeployBuildFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		build    bool
+		imageArg string
+		args     []string
+		wantErr  bool
+	}{
+		{"neither", false, "", nil, false},
+		{"image without --build", false, "mygame:20260601-153000-1a27c25", nil, false},
+		{"--build alone", true, "", nil, false},
+		{"--build with build flags", true, "", []string{"--architecture=arm64", "--commit-id=abc", "--build-number=7", "--engine=buildx"}, false},
+		{"--build with an image", true, "mygame:20260601-153000-1a27c25", nil, true},
+		{"--build with latest-local", true, "latest-local", nil, true},
+		{"--architecture without --build", false, "", []string{"--architecture=arm64"}, true},
+		{"--commit-id without --build", false, "", []string{"--commit-id=abc"}, true},
+		{"--build-number without --build", false, "", []string{"--build-number=7"}, true},
+		{"--engine without --build", false, "", []string{"--engine=buildx"}, true},
+		{"--build with an unknown architecture", true, "", []string{"--architecture=x86"}, true},
+		{"--build with an unknown engine", true, "", []string{"--engine=podman"}, true},
+		{"--build with buildkit and two architectures", true, "", []string{"--engine=buildkit", "--architecture=amd64,arm64"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			flags := pflag.NewFlagSet("test", pflag.ContinueOnError)
+			buildFlags := serverImageBuildFlags{}
+			addServerImageBuildFlags(flags, &buildFlags)
+			if err := flags.Parse(tc.args); err != nil {
+				t.Fatalf("parse flags: %v", err)
+			}
+			err := validateDeployBuildFlags(tc.build, tc.imageArg, buildFlags, flags)
+			if !tc.wantErr {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if !clierrors.IsUsageError(err) {
+				t.Fatalf("want a usage error, got %v", err)
+			}
+		})
+	}
+}
+
+// Extra Helm arguments are parsed in Prepare, so a mistake such as a docker
+// build argument fails before the environment is resolved or an image is built.
+func TestDeployServer_PrepareParsesHelmExtraArgs(t *testing.T) {
+	o := deployGameServerOpts{flagBuild: true, extraArgs: []string{"--build-arg", "FOO=bar"}}
+	if err := o.Prepare(&cobra.Command{}, nil); !clierrors.IsUsageError(err) {
+		t.Fatalf("want a usage error for an unknown Helm flag, got %v", err)
+	}
+
+	o = deployGameServerOpts{extraArgs: []string{"--set", "replicas=2"}}
+	if err := o.Prepare(&cobra.Command{}, nil); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if o.helmSetValues["replicas"] != int64(2) {
+		t.Errorf("helmSetValues = %v, want replicas=2", o.helmSetValues)
 	}
 }

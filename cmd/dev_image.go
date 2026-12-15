@@ -77,7 +77,7 @@ func (o *devImageOpts) Run(cmd *cobra.Command) error {
 	// and then let the user choose from the images.
 	switch o.argImageTag {
 	case "":
-		selectedImage, err := selectDockerImageInteractively(ctx, "Select Image to Run Locally", project.Config.ProjectHumanID)
+		selectedImage, _, err := selectDockerImageInteractively(ctx, "Select Image to Run Locally", project.Config.ProjectHumanID, false)
 		if err != nil {
 			return err
 		}

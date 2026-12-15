@@ -22,6 +22,7 @@ import (
 	"github.com/metaplay/cli/pkg/styles"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	rcommon "helm.sh/helm/v4/pkg/release/common"
 )
 
@@ -40,7 +41,15 @@ type deployGameServerOpts struct {
 	flagHelmChartVersion    string
 	flagHelmValuesPaths     []string
 	flagDryRun              bool
+	flagBuild               bool
+	buildFlags              serverImageBuildFlags
+	helmSetValues           map[string]any // Parsed from extraArgs in Prepare.
 }
+
+// deployTokenValidity is how long the access token taken after a --build must
+// stay valid: the StackAPI client keeps it through the push, the Helm install
+// and the readiness wait.
+const deployTokenValidity = 30 * time.Minute
 
 func init() {
 	o := deployGameServerOpts{}
@@ -71,6 +80,15 @@ func init() {
 			'20260601-153000-1a27c25'), the image is assumed to be present in the remote registry
 			already.
 
+			With --build, the server image is first built from the project, as with 'metaplay build
+			image', and then pushed and deployed. The environment, login, and Helm chart are checked
+			before the build starts. The image is tagged automatically, so no image argument is
+			accepted. Any EXTRA_ARGS are still passed to Helm: to pass extra arguments to docker
+			build, use 'metaplay build image' and deploy the image separately.
+
+			When no image is given, an interactive list offers the project's local images and
+			an entry to build a new image, which works as --build.
+
 			{Arguments}
 
 			Related commands:
@@ -88,6 +106,12 @@ func init() {
 
 			# Deploy the latest locally built image for this project.
 			metaplay deploy server nimbly latest-local
+
+			# Build the server image from the project, then push and deploy it to nimbly.
+			metaplay deploy server nimbly --build
+
+			# Build and deploy, choosing the environment interactively.
+			metaplay deploy server --build
 
 			# Pass extra arguments to Helm.
 			metaplay deploy server nimbly mygame:20260601-153000-1a27c25 -- --set-string config.image.pullPolicy=Always
@@ -110,10 +134,23 @@ func init() {
 	flags.StringVar(&o.flagHelmChartRepository, "helm-chart-repo", "", "Override for Helm chart repository to use for the metaplay-gameserver chart")
 	flags.StringVar(&o.flagHelmChartVersion, "helm-chart-version", "", "Override for Helm chart version to use, eg, '0.7.0'")
 	flags.StringArrayVarP(&o.flagHelmValuesPaths, "values", "f", nil, "Path to a Helm values file, relative to the current directory, to use in place of the environment's serverValuesFile in metaplay-project.yaml, e.g., 'Backend/Deployments/develop-server.yaml' (repeatable, the later overriding the earlier)")
-	flags.BoolVar(&o.flagDryRun, "dry-run", false, "Show what would be deployed without actually performing the deployment")
+	flags.BoolVar(&o.flagDryRun, "dry-run", false, "Show what would be deployed without actually performing the deployment (with --build, the image is not built)")
+	flags.BoolVar(&o.flagBuild, "build", false, "Build the server image from the project before deploying it, instead of deploying an existing image")
+	addServerImageBuildFlags(flags, &o.buildFlags)
 }
 
 func (o *deployGameServerOpts) Prepare(cmd *cobra.Command, args []string) error {
+	if err := validateDeployBuildFlags(o.flagBuild, o.argImageNameTag, o.buildFlags, cmd.Flags()); err != nil {
+		return err
+	}
+
+	// Parse extra Helm arguments (--set, --set-string) before any slow step.
+	helmSetValues, err := helmutil.ParseHelmExtraArgs(o.extraArgs)
+	if err != nil {
+		return err
+	}
+	o.helmSetValues = helmSetValues
+
 	// Refuse a local chart that is not the game server chart, and a chart
 	// repository or values files the project config would refuse in their
 	// place, before Run resolves the environment, which may ask to log in first.
@@ -172,16 +209,31 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 		return err
 	}
 
-	// If no docker image specified, scan the images matching project from the local docker repo
-	// and then let the user choose from the images.
-	switch o.argImageNameTag {
-	case "":
-		selectedImage, err := selectDockerImageInteractively(cmd.Context(), "Select Image to Deploy", project.Config.ProjectHumanID)
+	// Without an image or --build, let the user choose a local image or a new build.
+	if !o.flagBuild && o.argImageNameTag == "" {
+		selectedImage, buildNew, err := selectDockerImageInteractively(cmd.Context(), "Select Image to Deploy", project.Config.ProjectHumanID, true)
 		if err != nil {
 			return err
 		}
-		o.argImageNameTag = selectedImage.RepoTag
-	case "latest-local":
+		if buildNew {
+			o.flagBuild = true
+		} else {
+			o.argImageNameTag = selectedImage.RepoTag
+		}
+	}
+
+	// With --build, resolve the image to build and check Docker now, so that a
+	// missing tool fails before the deploy checks. The build itself runs later.
+	var build *serverImageBuild
+	if o.flagBuild {
+		build, err = prepareServerImageBuild(cmd.Context(), project, "<projectID>:<autotag>", o.buildFlags, nil)
+		if err != nil {
+			return err
+		}
+		o.argImageNameTag = build.params.imageName
+	}
+
+	if o.argImageNameTag == "latest-local" {
 		// Resolve the local docker images matching project human ID.
 		localImages, err := envapi.ReadLocalDockerImagesByProjectID(cmd.Context(), project.Config.ProjectHumanID)
 		if err != nil {
@@ -198,27 +250,12 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 		o.argImageNameTag = localImages[0].RepoTag
 	}
 
-	// Resolve image tag and metadata from the local or remote image.
+	// Resolve image tag and metadata. An image built with --build is resolved after the build.
 	useLocalImage := strings.Contains(o.argImageNameTag, ":")
 	var imageTag string
 	var imageInfo *envapi.MetaplayImageInfo
-	if useLocalImage {
-		// Resolve metadata from local image.
-		imageInfo, err = envapi.ReadLocalDockerImageMetadata(cmd.Context(), o.argImageNameTag)
-		if err != nil {
-			return err
-		}
-
-		// Extract the tag part.
-		imageTag, err = extractDockerImageTag(o.argImageNameTag)
-		if err != nil {
-			return err
-		}
-	} else {
-		imageTag = o.argImageNameTag
-
-		// Fetch the image info from the remote docker image.
-		imageInfo, err = imageRepository.FetchImageMetadata(imageRepository.Reference(imageTag))
+	if build == nil {
+		imageTag, imageInfo, err = resolveDeployImage(cmd.Context(), o.argImageNameTag, imageRepository)
 		if err != nil {
 			return err
 		}
@@ -245,6 +282,74 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 
 	// Resolve Helm values file paths, relative to the current directory.
 	valuesFiles := helmValuesFiles(o.flagHelmValuesPaths, project.GetServerValuesFiles(envConfig))
+
+	// For Metaplay-managed environments, check that the local env config (from metaplay-project.yaml)
+	// matches the one from portal.
+	if envConfig.HostingType == portalapi.HostingTypeMetaplayHosted {
+		portalClient := portalapi.NewClient(targetEnv.TokenSet)
+
+		// Fetch info from the portal.
+		portalInfo, err := portalClient.FetchEnvironmentInfoByHumanID(envConfig.HumanID, envConfig.StackDomain)
+		if err != nil {
+			return err
+		}
+
+		// Environment type (prod, staging, development) must match that in the portal.
+		// Otherwise, the game server will be using wrong environment type-specific defaults.
+		if envConfig.Type != portalInfo.Type {
+			return clierrors.Newf("Environment type mismatch: local config has '%s', portal has '%s'", envConfig.Type, portalInfo.Type).
+				WithSuggestion("Run 'metaplay update project-environments' to sync with portal")
+		}
+	}
+
+	envFamily, err := envConfig.GetEnvironmentFamily()
+	if err != nil {
+		return err
+	}
+	runtimeOptionsFile, err := envConfig.GetEnvironmentSpecificRuntimeOptionsFile()
+	if err != nil {
+		return err
+	}
+
+	// With --build, build the image now that the checks above have passed. The
+	// Kubernetes client is created after the build, as its credential is short-lived.
+	if build != nil {
+		if o.flagDryRun {
+			log.Info().Msg(styles.RenderMuted("Dry-run mode: skipping image build"))
+			imageTag, err = extractDockerImageTag(o.argImageNameTag)
+			if err != nil {
+				return err
+			}
+			imageInfo = &envapi.MetaplayImageInfo{
+				SdkVersion:  build.sdkVersion,
+				CommitID:    build.params.commitID,
+				BuildNumber: build.params.buildNumber,
+			}
+		} else {
+			log.Info().Msg("")
+			log.Info().Msg(styles.RenderTitle("Build Docker Image"))
+			log.Info().Msg("")
+			if err := build.run(cmd.Context()); err != nil {
+				return err
+			}
+			imageTag, imageInfo, err = resolveDeployImage(cmd.Context(), o.argImageNameTag, imageRepository)
+			if err != nil {
+				return err
+			}
+
+			// The StackAPI client keeps the token it was created with, which may
+			// have expired during the build: take one valid for the rest of the deploy.
+			authProvider, err := getAuthProvider(project, envConfig.AuthProvider)
+			if err != nil {
+				return err
+			}
+			tokenSet, err = tui.RequireLoggedInValidFor(cmd.Context(), authProvider, deployTokenValidity)
+			if err != nil {
+				return err
+			}
+			targetEnv = envapi.NewTargetEnvironment(tokenSet, envConfig.StackDomain, envConfig.HumanID)
+		}
+	}
 
 	// Create a Kubernetes client.
 	kubeCli, err := targetEnv.GetPrimaryKubeClient()
@@ -273,25 +378,6 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 		uninstallExisting, err = mustUninstallExistingRelease(existingRelease.Chart.Metadata.Version, useHelmChartVersion)
 		if err != nil {
 			return err
-		}
-	}
-
-	// For Metaplay-managed environments, check that the local env config (from metaplay-project.yaml)
-	// matches the one from portal.
-	if envConfig.HostingType == portalapi.HostingTypeMetaplayHosted {
-		portalClient := portalapi.NewClient(targetEnv.TokenSet)
-
-		// Fetch info from the portal.
-		portalInfo, err := portalClient.FetchEnvironmentInfoByHumanID(envConfig.HumanID, envConfig.StackDomain)
-		if err != nil {
-			return err
-		}
-
-		// Environment type (prod, staging, development) must match that in the portal.
-		// Otherwise, the game server will be using wrong environment type-specific defaults.
-		if envConfig.Type != portalInfo.Type {
-			return clierrors.Newf("Environment type mismatch: local config has '%s', portal has '%s'", envConfig.Type, portalInfo.Type).
-				WithSuggestion("Run 'metaplay update project-environments' to sync with portal")
 		}
 	}
 
@@ -330,15 +416,6 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 	untypedShardsConfig := make([]any, len(shardsConfig))
 	for i, v := range shardsConfig {
 		untypedShardsConfig[i] = v
-	}
-
-	envFamily, err := envConfig.GetEnvironmentFamily()
-	if err != nil {
-		return err
-	}
-	runtimeOptionsFile, err := envConfig.GetEnvironmentSpecificRuntimeOptionsFile()
-	if err != nil {
-		return err
 	}
 
 	// Default Helm values. The user Helm values files are applied on top so
@@ -406,7 +483,11 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 	}
 	log.Info().Msgf("  Build number:       %s", styles.RenderTechnical(imageInfo.BuildNumber))
 	log.Info().Msgf("  Commit ID:          %s", styles.RenderTechnical(imageInfo.CommitID))
-	log.Info().Msgf("  Created:            %s", styles.RenderTechnical(humanize.Time(imageInfo.CreatedTime)))
+	if build != nil && o.flagDryRun {
+		log.Info().Msgf("  Created:            %s", styles.RenderMuted("not built (dry-run)"))
+	} else {
+		log.Info().Msgf("  Created:            %s", styles.RenderTechnical(humanize.Time(imageInfo.CreatedTime)))
+	}
 	log.Info().Msgf("  Metaplay SDK:       %s", styles.RenderTechnical(imageInfo.SdkVersion))
 	log.Info().Msg("")
 	log.Info().Msgf("Deployment info:")
@@ -551,12 +632,6 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 		validateJsonSchema = true
 	}
 
-	// Parse extra Helm arguments (--set, --set-string).
-	cliSetValues, err := helmutil.ParseHelmExtraArgs(o.extraArgs)
-	if err != nil {
-		return err
-	}
-
 	// Install or upgrade the Helm chart. Record the game server's state just before, so
 	// the readiness wait can tell this deploy's pods from the earlier ones.
 	deployBaseline := &envapi.DeployBaseline{}
@@ -583,7 +658,7 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 			useHelmChartVersion,
 			valuesFiles,
 			helmDefaultValues,
-			cliSetValues,
+			o.helmSetValues,
 			helmRequiredValues,
 			5*time.Minute,
 			validateJsonSchema,
@@ -606,16 +681,34 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 	return nil
 }
 
-func selectDockerImageInteractively(ctx context.Context, title string, projectHumanID string) (*envapi.MetaplayImageInfo, error) {
+// resolveDeployImage returns the tag and metadata of the image to deploy: a local
+// image when nameTag includes a name ('mygame:TAG'), otherwise one already in repo.
+func resolveDeployImage(ctx context.Context, nameTag string, repo *envapi.EnvironmentImageRepository) (string, *envapi.MetaplayImageInfo, error) {
+	if strings.Contains(nameTag, ":") {
+		imageInfo, err := envapi.ReadLocalDockerImageMetadata(ctx, nameTag)
+		if err != nil {
+			return "", nil, err
+		}
+		imageTag, err := extractDockerImageTag(nameTag)
+		return imageTag, imageInfo, err
+	}
+	imageInfo, err := repo.FetchImageMetadata(repo.Reference(nameTag))
+	return nameTag, imageInfo, err
+}
+
+// selectDockerImageInteractively lets the user choose a local image of the
+// project. With offerBuild, the list starts with an entry to build a new image,
+// and choosing it returns buildNew instead of an image.
+func selectDockerImageInteractively(ctx context.Context, title string, projectHumanID string, offerBuild bool) (image *envapi.MetaplayImageInfo, buildNew bool, err error) {
 	// Resolve the local docker images matching project human ID.
 	localImages, err := envapi.ReadLocalDockerImagesByProjectID(ctx, projectHumanID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
-	// If there are no images for this project, error out.
-	if len(localImages) == 0 {
-		return nil, clierrors.Newf("No Docker images matching project '%s' found locally", projectHumanID).
+	// If there are no images for this project and none can be built, error out.
+	if len(localImages) == 0 && !offerBuild {
+		return nil, false, clierrors.Newf("No Docker images matching project '%s' found locally", projectHumanID).
 			WithSuggestion("Build an image first with 'metaplay build image'")
 	}
 
@@ -657,32 +750,46 @@ func selectDockerImageInteractively(ctx context.Context, title string, projectHu
 
 	// Build a header row aligned with the list items.
 	// Note: the first gap is 1 space to match the single space between name and description in list items.
+	const buildNewLabel = "Build new image"
+	if offerBuild && len(buildNewLabel) > maxTagLen {
+		maxTagLen = len(buildNewLabel)
+	}
 	header := fmt.Sprintf("%-*s %-*s  %-*s  %-*s", maxTagLen, "TAG", maxAgeLen, "AGE", maxSdkLen, "SDK", maxCommitLen, "COMMIT")
 
+	// List items are indexes into localImages, with -1 for the build entry.
+	choices := []int{}
+	if offerBuild {
+		choices = append(choices, -1)
+	}
+	for i := range localImages {
+		choices = append(choices, i)
+	}
+
 	// Let the user choose from the list of images.
-	selectedImage, err := tui.ChooseFromListDialogWithHeader(
+	chosen, err := tui.ChooseFromListDialogWithHeader(
 		title,
 		header,
-		localImages,
-		func(img *envapi.MetaplayImageInfo) (string, string) {
-			i := -1
-			for j := range localImages {
-				if &localImages[j] == img {
-					i = j
-					break
-				}
+		choices,
+		func(choice *int) (string, string) {
+			if *choice < 0 {
+				return fmt.Sprintf("%-*s", maxTagLen, buildNewLabel), "from the project's current source"
 			}
-			col := columns[i]
-			name := fmt.Sprintf("%-*s", maxTagLen, img.RepoTag)
+			col := columns[*choice]
+			name := fmt.Sprintf("%-*s", maxTagLen, localImages[*choice].RepoTag)
 			description := fmt.Sprintf("%-*s  %-*s  %-*s", maxAgeLen, col.age, maxSdkLen, col.sdk, maxCommitLen, col.commit)
 			return name, description
 		})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
+	if *chosen < 0 {
+		log.Info().Msgf(" %s %s", styles.RenderSuccess("✓"), buildNewLabel)
+		return nil, true, nil
+	}
+	selectedImage := &localImages[*chosen]
 	log.Info().Msgf(" %s %s", styles.RenderSuccess("✓"), selectedImage.RepoTag)
-	return selectedImage, nil
+	return selectedImage, false, nil
 }
 
 // mustUninstallExistingRelease tells whether an existing release of chart
@@ -716,6 +823,25 @@ func mustUninstallExistingRelease(existingVersion string, newVersion string) (bo
 		return true, nil
 	}
 	return false, nil
+}
+
+// validateDeployBuildFlags refuses an image argument together with --build, which
+// names its own image, invalid image build flags, and image build flags without --build.
+func validateDeployBuildFlags(build bool, imageArg string, buildFlags serverImageBuildFlags, flags *pflag.FlagSet) error {
+	if build {
+		if imageArg != "" {
+			return clierrors.NewUsageErrorf("Cannot specify an image '%s' together with --build", imageArg).
+				WithSuggestion("Remove the image argument to deploy the image --build makes, or remove --build to deploy an existing image")
+		}
+		return buildFlags.validate()
+	}
+	for _, name := range serverImageBuildFlagNames() {
+		if flags.Changed(name) {
+			return clierrors.NewUsageErrorf("--%s requires --build", name).
+				WithSuggestion("Add --build to build the image before deploying it")
+		}
+	}
+	return nil
 }
 
 // validateLocalChartPath refuses a --local-chart-path that is not a local copy
