@@ -31,10 +31,8 @@ func freeCreationFailure(code string, quota *environmentQuotaOutput, eligible bo
 	case "FREE_SHARED_CAPACITY":
 		failure.Message = "All shared free capacity is in use."
 		failure.NextStep = "Check availability again later."
-		if eligible {
-			failure.Details.WaitlistEligible = true
-			failure.NextStep = "Join the waitlist in the portal, or check availability again later."
-		}
+		// setWaitlistGuidance adds the command to join once the project is known.
+		failure.Details.WaitlistEligible = eligible
 	case "FREE_VERIFICATION_REQUIRED":
 		failure.Message = "A free environment needs a verified email address."
 		failure.NextStep = "Verify your email at " + strings.TrimRight(common.PortalBaseURL, "/") + "/user, or sign in to another account with 'metaplay auth login'."
@@ -82,6 +80,7 @@ func freeOfferFailure(status *portalapi.GetProjectEnvironmentStatusResponse) *en
 	}
 	failure := freeCreationFailure(code, freeOfferQuota(status), free.WaitlistEligible)
 	failure.Details.ProjectUUID = status.ProjectUuid.String()
+	setWaitlistGuidance(&failure)
 	return &failure
 }
 
@@ -93,6 +92,7 @@ func freeClaimRefusal(err error, id string) *environmentFailure {
 	eligible := api.Details != nil && api.Details.WaitlistEligible != nil && *api.Details.WaitlistEligible
 	failure := freeCreationFailure(api.Code, freeRefusalQuota(api), eligible)
 	failure.Details.ProjectUUID = id
+	setWaitlistGuidance(&failure)
 	failure.Details.Status = api.HTTPError.StatusCode
 	if api.SupportUrl != nil {
 		failure.SupportURL = safeEnvironmentSupportURL(*api.SupportUrl)
@@ -117,4 +117,10 @@ func addFreeChoice(out *availableEnvironmentsOutput, status *portalapi.GetProjec
 		return
 	}
 	out.Options = append(out.Options, newEnvironmentOption(id, freeOptionLabel, "", &free.AvailableCount))
+}
+
+func setWaitlistGuidance(failure *environmentFailure) {
+	if failure.Details.WaitlistEligible {
+		failure.NextStep = "Join the waitlist with '" + waitlistCommand + " --join --project-uuid " + failure.Details.ProjectUUID + "', or check availability again later."
+	}
 }

@@ -92,8 +92,8 @@ func init() {
 	create.AddCommand(cmd)
 }
 
-func (o *createEnvironmentOpts) interactive() bool {
-	return o.flagFormat != "json" && tui.IsInteractiveTerminal(os.Stdin) && tui.IsInteractiveTerminal(os.Stderr)
+func environmentInteractive(format string) bool {
+	return format != "json" && tui.IsInteractiveTerminal(os.Stdin) && tui.IsInteractiveTerminal(os.Stderr)
 }
 
 // Prepare requires explicit consent and a complete selection for unattended use.
@@ -104,7 +104,7 @@ func (o *createEnvironmentOpts) Prepare(cmd *cobra.Command, args []string) error
 	if len(args) != 0 {
 		return o.usage(cmd, "Use --name to specify the environment name")
 	}
-	if !o.interactive() {
+	if !environmentInteractive(o.flagFormat) {
 		if o.flagProjectUUID == "" && o.flagProjectID == "" && flagProjectConfigPath == "" {
 			return o.usage(cmd, "Outside a terminal, specify the project with --project-id, --project-uuid or --project")
 		}
@@ -132,7 +132,7 @@ func (o *createEnvironmentOpts) Prepare(cmd *cobra.Command, args []string) error
 func (o *createEnvironmentOpts) Run(cmd *cobra.Command) error {
 	defer environmentOutputMode(o.flagFormat)()
 	defer tui.SetInteractiveMode(tui.IsInteractiveMode())
-	tui.SetInteractiveMode(o.interactive())
+	tui.SetInteractiveMode(environmentInteractive(o.flagFormat))
 	tokens, err := environmentLogin(cmd, o.flagFormat)
 	if err != nil {
 		return err
@@ -154,13 +154,19 @@ func (o *createEnvironmentOpts) Run(cmd *cobra.Command) error {
 		freeID := environmentValue(free.OptionId)
 		if strings.EqualFold(optionValue, freeOptionLabel) || (optionValue != "" && optionValue == freeID) {
 			if failure := freeOfferFailure(project); failure != nil {
-				return writeEnvironmentFailure(cmd, o.flagFormat, *failure, false)
+				return reportFreeClaimFailure(cmd, o.flagFormat, client, *failure)
 			}
 			optionValue = freeID
 		}
 	}
 	option, name, err := chooseEnvironmentCreation(project, target.Name, optionValue, o.flagName, o.flagYes, tui.IsInteractiveMode())
 	if err != nil {
+		// Let the guided picker display every blocker before offering recovery.
+		if optionValue == "" && project.FreeOption != nil && len(availableEnvironmentChoices(project).Options) == 0 {
+			if failure := freeOfferFailure(project); failure != nil && failure.Details.WaitlistEligible {
+				return reportFreeClaimFailure(cmd, o.flagFormat, client, *failure)
+			}
+		}
 		return reportCreationError(cmd, o.flagFormat, target, err)
 	}
 	if err := cmd.Context().Err(); err != nil {
@@ -176,7 +182,7 @@ func (o *createEnvironmentOpts) Run(cmd *cobra.Command) error {
 	if err != nil {
 		if option.Family == freeOptionLabel {
 			if failure := freeClaimRefusal(err, target.UUID); failure != nil {
-				return writeEnvironmentFailure(cmd, o.flagFormat, *failure, false)
+				return reportFreeClaimFailure(cmd, o.flagFormat, client, *failure)
 			}
 		}
 		return reportCreationError(cmd, o.flagFormat, target, err)

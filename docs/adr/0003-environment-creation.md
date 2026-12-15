@@ -68,3 +68,25 @@ for each visible environment. Leave removal to a separate decision.
 Shared capacity can run out while the caller still has personal quota.
 In that case explain availability and offer waitlist guidance only when
 the service reports eligibility.
+
+## Waitlist consent and membership
+
+A claim asks for an environment. A waitlist signup records interest and
+can succeed while the claim still fails. Treat membership as a separate
+account operation. Check it before an interactive invitation and offer
+signup only when the portal confirms shared exhaustion and eligibility.
+Personal quota alone never triggers an invitation. Joining requires an
+affirmative answer or an explicit standalone join command. JSON mode
+never answers a prompt.
+
+Use the original project UUID for signup so the portal can check current
+eligibility. Capacity can return between checking and joining. Report
+that result and let the caller refresh their options. Automatically creating
+an environment would exceed the consent given for signup.
+
+A successful standalone signup returns zero. After a failed claim, even
+a successful signup leaves the creation exit code at one and tells the
+caller that no environment was created. Confirm the signup on its own line
+before reporting the failed creation, so the two outcomes do not read as one. Account status and leaving remain
+available independently of the current project's offers, including when
+access to new claims has ended.
