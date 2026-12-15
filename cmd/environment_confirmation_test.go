@@ -7,6 +7,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -55,7 +56,7 @@ func TestCreateEnvironmentLostPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = pipeWriter.Close() }()
-	_, _, err := readEnvironmentCreation(strings.NewReader("yes\n"), pipeWriter, creationChoiceStatus(t), "a", "QA", false, true)
+	_, _, err := readEnvironmentCreation(strings.NewReader("yes\n"), pipeWriter, nil, creationChoiceStatus(t), "", "a", "QA", false, true)
 	if !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("confirmation without a visible prompt: %v", err)
 	}
@@ -91,8 +92,30 @@ func TestCreateEnvironmentInterruptedAfterSubmission(t *testing.T) {
 	cmd.SetContext(ctx)
 	var output bytes.Buffer
 	cmd.SetOut(&output)
-	err = reconcileEnvironmentCreation(cmd, "json", client, liveProject, "QA", err)
+	err = reconcileEnvironmentCreation(cmd, "json", client, creationTarget{UUID: liveProject, ID: "blue-game"}, "QA", err)
 	if err == nil || !strings.Contains(output.String(), "CREATION_UNCERTAIN") || posts.Load() != 1 || reads.Load() != 1 {
 		t.Fatalf("got %s, %d POSTs and %d reads", output.String(), posts.Load(), reads.Load())
+	}
+}
+
+// People read what happened and how long it takes, not the protocol's word for it.
+func TestCreationReceiptText(t *testing.T) {
+	var receipt portalapi.CreateProjectEnvironmentResponse
+	if err := json.Unmarshal([]byte(acceptedEnv), &receipt); err != nil {
+		t.Fatal(err)
+	}
+	cmd := &cobra.Command{}
+	var output bytes.Buffer
+	cmd.SetOut(&output)
+	if err := writeCreationReceipt(cmd, "text", creationTarget{UUID: liveProject, ID: "blue-game", Name: "Blue Game"}, &receipt); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"Environment provisioning started\n", "This can take 10–15 minutes.", "Name:    QA", "ID:      blue-game-qa", "Project: Blue Game (blue-game)", "metaplay get env blue-game-qa", "metaplay update project-environments"} {
+		if !strings.Contains(output.String(), part) {
+			t.Errorf("missing %q in %s", part, output.String())
+		}
+	}
+	if strings.Contains(output.String(), "accepted") {
+		t.Errorf("protocol status shown to people in %s", output.String())
 	}
 }

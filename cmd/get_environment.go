@@ -5,6 +5,8 @@
 package cmd
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,54 +40,77 @@ func init() {
 	cmd := &cobra.Command{
 		Use:     "environment [TARGET]",
 		Aliases: []string{"env"},
-		Short:   "List live project environments or inspect one environment",
+		Short:   "List a project's environments or inspect one",
 		Long: renderLong(&o, `
-    Show live infrastructure and game server status from the Portal.
-    With a target, inspect one environment by UUID, human ID, name or local alias.
-    An environment UUID works without a checkout. Local aliases are checked
-    against the Portal before use.
+    Without TARGET, list the project's environments with the current status
+    of their infrastructure and game server.
 
-    Select a project by UUID, human ID or --project path. Otherwise use the
-    current checkout or choose interactively. JSON mode never prompts.
-    Use 'get environment-info' for direct access without Portal discovery.
+    With TARGET, inspect one environment. TARGET is one of:
+    - the environment ID, such as 'blue-game-qa'. Within a selected project,
+      the part after the project ID ('qa') is enough.
+    - the display name, such as "QA East". Letter case is ignored. A name
+      needs a selected project.
+    - the environment UUID. It needs no project.
+    - an alias from metaplay-project.yaml.
+
+    Select the project with --project-id, --project-uuid or --project.
+    Otherwise the project in the current directory is used. In a terminal
+    without one, choose from a list. With --format=json the command never
+    prompts.
+
+    Related commands:
+    - 'metaplay get projects' lists the projects and their IDs.
+    - 'metaplay get environment-info' reads an environment's details
+      directly from the stack named in metaplay-project.yaml.
   `),
 		Example: renderExample(`
+    # List the environments of a project.
     metaplay get env --project-id blue-game
-    metaplay get env --project-uuid 11111111-1111-4111-8111-111111111111 --available --format=json
-    metaplay get environment 22222222-2222-4222-8222-222222222222 --details
+
+    # Inspect one environment by ID, by display name or by UUID.
+    metaplay get env blue-game-qa
+    metaplay get env "QA East" --project-id blue-game
+    metaplay get env 22222222-2222-4222-8222-222222222222
+
+    # Add hostnames, ports and region read from the stack.
+    metaplay get env blue-game-qa --details
+
+    # List what can be created in the project.
+    metaplay get env --project-id blue-game --available
   `),
 		Run: runCommand(&o),
 	}
 	o.register(cmd)
 	flags := cmd.Flags()
-	flags.BoolVar(&o.flagAvailable, "available", false, "Show available capacity and blockers instead of existing environments")
-	flags.BoolVar(&o.flagDetails, "details", false, "Read additional infrastructure data from the target stack")
+	flags.BoolVar(&o.flagAvailable, "available", false, "List what can be created, and what blocks the rest, instead of existing environments")
+	flags.BoolVar(&o.flagDetails, "details", false, "With TARGET, also read hostnames, ports, region and infrastructure version from the stack")
 	getCmd.AddCommand(cmd)
 }
 
 func (o *environmentCommandFlags) register(cmd *cobra.Command) {
 	flags := cmd.Flags()
-	flags.Func("project-uuid", "Project `UUID` from get projects --format=json", environmentSelector(&o.flagProjectUUID))
-	flags.FuncP("project", "p", "Project directory `path` containing metaplay-project.yaml", environmentSelector(&flagProjectConfigPath))
-	flags.Func("project-id", "Human-readable project `ID`", environmentSelector(&o.flagProjectID))
-	flags.StringVar(&o.flagFormat, "format", "text", "Output format (text or json)")
+	flags.Func("project-uuid", "Project `UUID` from 'metaplay get projects --format=json'", environmentSelector(&o.flagProjectUUID, "flag value"))
+	flags.FuncP("project", "p", "Project directory `path` containing metaplay-project.yaml", environmentSelector(&flagProjectConfigPath, "flag value"))
+	flags.Func("project-id", "Project `ID` from 'metaplay get projects', such as blue-game", environmentSelector(&o.flagProjectID, "flag value"))
+	flags.StringVar(&o.flagFormat, "format", "text", "Output format: 'text' or 'json'")
 	// Cobra reports invalid flags before Prepare, possibly before parsing --format.
 	cmd.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		if o.flagFormat == "json" || environmentJSONRequested(os.Args[1:]) {
-			return reportEnvironmentError(cmd, "json", clierrors.NewUsageError("Invalid flag or missing flag value"))
+			return reportEnvironmentError(cmd, "json", clierrors.NewUsageError("Invalid flag or flag value: "+err.Error()))
 		}
 		return err
 	})
 }
 
 // Catch conflicting repetitions before the flag parser can overwrite a selector.
-func environmentSelector(dst *string) func(string) error {
+// The noun names what the flag holds in the error messages.
+func environmentSelector(dst *string, noun string) func(string) error {
 	return func(value string) error {
 		if strings.TrimSpace(value) == "" || strings.HasPrefix(value, "--") {
-			return errors.New("missing flag value")
+			return errors.New("missing " + noun)
 		}
 		if *dst != "" && *dst != value {
-			return errors.New("conflicting flag values")
+			return errors.New("conflicting " + noun + "s")
 		}
 		*dst = value
 		return nil
@@ -104,7 +129,7 @@ func environmentJSONRequested(args []string) bool {
 	return false
 }
 
-// Prepare checks arguments before authentication or any Portal requests.
+// Prepare checks arguments before authentication or any portal requests.
 func (o *getEnvironmentOpts) Prepare(cmd *cobra.Command, args []string) error {
 	usage := func(message string) error {
 		return reportEnvironmentError(cmd, o.flagFormat, clierrors.NewUsageError(message))
@@ -127,18 +152,19 @@ func (o *getEnvironmentOpts) Prepare(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+func (o *environmentCommandFlags) usage(cmd *cobra.Command, message string) error {
+	return reportEnvironmentError(cmd, o.flagFormat, clierrors.NewUsageError(message))
+}
+
 func (o *environmentCommandFlags) validate(cmd *cobra.Command) error {
-	usage := func(message string) error {
-		return reportEnvironmentError(cmd, o.flagFormat, clierrors.NewUsageError(message))
-	}
 	if o.flagFormat != "text" && o.flagFormat != "json" {
-		return usage("Use --format=text or --format=json")
+		return o.usage(cmd, "Use --format=text or --format=json")
 	}
 	if cmd.Flags().Changed("project-uuid") && !portalapi.IsValidUUID(o.flagProjectUUID) {
-		return usage("Specify a valid --project-uuid")
+		return o.usage(cmd, "Specify a valid --project-uuid")
 	}
 	if cmd.Flags().Changed("project-id") && metaproj.ValidateProjectID(o.flagProjectID) != nil {
-		return usage("Specify a valid --project-id")
+		return o.usage(cmd, "Specify a valid --project-id")
 	}
 	return nil
 }
@@ -150,15 +176,16 @@ func (o *getEnvironmentOpts) Run(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	project, env, err := resolveLiveEnvironment(cmd.Context(), portalapi.NewClient(tokens), o.flagProjectUUID, o.flagProjectID, o.argTarget)
+	live, err := resolveLiveTarget(cmd.Context(), portalapi.NewClient(tokens), o.flagProjectUUID, o.flagProjectID, o.argTarget)
 	if ctxErr := cmd.Context().Err(); ctxErr != nil {
 		return ctxErr
 	}
 	if err != nil {
 		return reportEnvironmentError(cmd, o.flagFormat, err)
 	}
+	env := live.Environment
 	if env == nil {
-		return writeEnvironmentOverview(cmd.OutOrStdout(), project, o.flagAvailable, o.flagFormat)
+		return writeEnvironmentOverview(cmd.OutOrStdout(), live.Project, live.ProjectName, o.flagAvailable, o.flagFormat)
 	}
 	var details *environmentDetailsOutput
 	if o.flagDetails {
@@ -167,7 +194,7 @@ func (o *getEnvironmentOpts) Run(cmd *cobra.Command) error {
 			return err
 		}
 	}
-	return writeEnvironmentInspection(cmd.OutOrStdout(), env, details, o.flagFormat)
+	return writeEnvironmentInspection(cmd.OutOrStdout(), env, live.ProjectName, details, o.flagFormat)
 }
 
 func environmentOutputMode(format string) func() {
@@ -205,6 +232,8 @@ type environmentFailure struct {
 	Details    *environmentFailureDetails `json:"details,omitempty"`
 	NextStep   string                     `json:"nextStep"`
 	SupportURL string                     `json:"supportUrl,omitempty"`
+	// Names for the choices in Details. Shown to people and kept out of JSON.
+	labels []string
 }
 
 type environmentFailureDetails struct {
@@ -218,40 +247,49 @@ type environmentFailureDetails struct {
 }
 
 func reportEnvironmentError(cmd *cobra.Command, format string, err error) error {
-	failure := environmentFailure{Code: "PORTAL_ERROR", Message: "Could not read the environment data from the Portal.", NextStep: "Check your connection and project access, then try again."}
+	// An interrupt in a dialog is not a failed read. Let the caller end as interrupted.
+	if errors.Is(err, context.Canceled) {
+		return err
+	}
+	failure := environmentFailure{Code: "PORTAL_ERROR", Message: "Could not read the environment data from the portal.", NextStep: "Check your connection and project access, then try again."}
 	usage := clierrors.IsUsageError(err)
 	if e, ok := errors.AsType[*environmentSelectionError](err); ok {
 		failure.Code = strings.ToUpper(e.Code)
 		failure.Message = e.Message
-		failure.NextStep = "Check the target with metaplay get projects --format=json or specify an environment UUID."
+		failure.NextStep = cmp.Or(e.NextStep, "List a project's environments with 'metaplay get env --project-id ID', or specify an environment UUID.")
+		failure.labels = e.Labels
 		if len(e.Choices) > 0 {
 			failure.Details = &environmentFailureDetails{Choices: e.Choices}
 		}
 		if failure.Code == "UNAUTHORIZED" || failure.Code == "AUTH_CONFIG" {
-			failure.NextStep = "Run metaplay auth login before retrying."
+			failure.NextStep = "Run 'metaplay auth login' and try again."
 		}
 	} else if usage {
 		failure.Code = "INVALID_ARGUMENT"
 		failure.Message = err.Error()
-		failure.NextStep = "See " + cmd.CommandPath() + " --help."
+		failure.NextStep = "Run '" + cmd.CommandPath() + " --help' for usage details."
 	} else if api, ok := errors.AsType[*portalapi.CLIAPIError](err); ok {
 		failure.Code = api.Code
 		failure.Details = &environmentFailureDetails{Status: api.HTTPError.StatusCode}
 		switch api.Code {
 		case "UNAUTHORIZED":
-			failure.NextStep = "Run metaplay auth login and try again."
+			failure.NextStep = "Run 'metaplay auth login' and try again."
 		case "AGREEMENT_REQUIRED":
-			failure.NextStep = "Review the required agreements in the Portal."
+			failure.NextStep = "Review the required agreements in the portal."
 		case "FORBIDDEN", "PROJECT_NOT_FOUND", "ENVIRONMENT_NOT_FOUND":
-			failure.NextStep = "Check the target and your access in the Portal."
+			failure.NextStep = "Check the target and your access in the portal."
 		}
 		if api.SupportUrl != nil {
 			failure.SupportURL = safeEnvironmentSupportURL(*api.SupportUrl)
 		}
-	} else if _, ok := clierrors.AsCLIError(err); ok {
+	} else if cliErr, ok := clierrors.AsCLIError(err); ok {
 		failure.Code = "PROJECT_UNAVAILABLE"
 		failure.Message = "Could not select an accessible project."
-		failure.NextStep = "Check your project ID and access with metaplay get projects."
+		// A message without a cause was written for people and holds no transport detail.
+		if cliErr.Cause == nil && cliErr.Message != "" {
+			failure.Message = strings.TrimRight(cliErr.Message, ".") + "."
+		}
+		failure.NextStep = "Check the project ID and your access with 'metaplay get projects'."
 	}
 	return writeEnvironmentFailure(cmd, format, failure, usage)
 }
@@ -268,17 +306,8 @@ func writeEnvironmentFailure(cmd *cobra.Command, format string, failure environm
 	if usage {
 		display.Code = clierrors.ExitUsage
 	}
-	if failure.Details != nil && len(failure.Details.Choices) > 0 {
-		display = display.WithDetails("Choices: " + strings.Join(failure.Details.Choices, ", "))
-	}
-	if failure.Details != nil && failure.Details.Candidates != nil {
-		for _, id := range *failure.Details.Candidates {
-			display = display.WithDetails("Possible match: metaplay get env " + id)
-		}
-	}
-	if failure.Details != nil && failure.Details.Quota != nil {
-		display = display.WithDetails(failure.Details.Quota.text())
-	}
+	// People pick by name. The exact identifiers stay in the JSON document.
+	display = display.WithDetails(failure.labels...)
 	if failure.SupportURL != "" {
 		display = display.WithDetails(failure.SupportURL)
 	}

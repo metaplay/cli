@@ -8,8 +8,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-resty/resty/v2"
@@ -19,6 +20,7 @@ import (
 	"github.com/metaplay/cli/pkg/envapi"
 	"github.com/metaplay/cli/pkg/metaproj"
 	"github.com/metaplay/cli/pkg/portalapi"
+	"github.com/metaplay/cli/pkg/styles"
 )
 
 // The direct response also contains credentials. Only expose deployment coordinates.
@@ -39,7 +41,7 @@ func readEnvironmentDetails(ctx context.Context, tokens *auth.TokenSet, env *por
 		return unavailable
 	}
 	// A matching custom provider requires the direct command's project login.
-	// Never send the Portal session to that stack as a fallback.
+	// Never send the portal session to that stack as a fallback.
 	checkout, err := readEnvironmentCheckout()
 	if err != nil {
 		return unavailable
@@ -53,7 +55,7 @@ func readEnvironmentDetails(ctx context.Context, tokens *auth.TokenSet, env *por
 	}
 	target := envapi.NewTargetEnvironment(tokens, env.StackDomain, env.EnvironmentId)
 	// Keep stack error bodies out of both output streams. A stack outage must not
-	// discard a successful Portal observation or wait indefinitely.
+	// discard a successful portal observation or wait indefinitely.
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	client := target.StackApiClient.Resty.SetRetryCount(0).SetRedirectPolicy(resty.NoRedirectPolicy())
@@ -81,28 +83,24 @@ func readEnvironmentDetails(ctx context.Context, tokens *auth.TokenSet, env *por
 	}
 }
 
-func (d *environmentDetailsOutput) writeText(w io.Writer) error {
-	if d.Reason == "project_auth_required" {
-		_, err := fmt.Fprintln(w, "\nUse metaplay get environment-info with the local target and its configured login for stack details.")
-		return err
-	}
-	if !d.Available {
-		_, err := fmt.Fprintf(w, "\nStack details %s. Check stack access and retry with --details.\n", d.Reason)
-		return err
-	}
-	if _, err := fmt.Fprintln(w, "\nStack details"); err != nil {
-		return err
-	}
-	ports := ""
-	if len(d.ServerPorts) > 0 {
-		ports = intListToStr(d.ServerPorts)
-	}
-	for _, item := range [][2]string{{"Admin host", d.AdminHostname}, {"Server host", d.ServerHostname}, {"Server ports", ports}, {"Namespace", d.Namespace}, {"Region", d.Region}, {"Infrastructure version", d.InfraVersion}} {
-		if item[1] != "" {
-			if _, err := fmt.Fprintf(w, "  %-24s %s\n", item[0], item[1]); err != nil {
-				return err
-			}
+func (d *environmentDetailsOutput) writeText(b *strings.Builder) {
+	writeEnvironmentSection(b, "Stack details")
+	switch {
+	case d.Reason == "project_auth_required":
+		fmt.Fprintln(b, "  This project signs in to its stack separately. In the project directory, run")
+		fmt.Fprintln(b, " ", styles.RenderPrompt("metaplay get environment-info ENVIRONMENT"))
+	case d.Reason == "restricted":
+		fmt.Fprintln(b, "  Your account cannot read details from this stack.")
+	case !d.Available:
+		fmt.Fprintln(b, "  The stack did not return details. Check stack access and try --details again.")
+	default:
+		ports := make([]string, len(d.ServerPorts))
+		for i, port := range d.ServerPorts {
+			ports[i] = strconv.Itoa(port)
 		}
+		writeEnvironmentFields(b, [][2]string{
+			{"Admin host", d.AdminHostname}, {"Server host", d.ServerHostname}, {"Server ports", strings.Join(ports, ", ")},
+			{"Namespace", d.Namespace}, {"Region", d.Region}, {"Infrastructure version", d.InfraVersion},
+		})
 	}
-	return nil
 }

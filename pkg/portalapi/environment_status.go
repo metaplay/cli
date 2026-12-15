@@ -26,11 +26,11 @@ func (c *Client) GetProjectEnvironmentStatus(projectUUID string) (*GetProjectEnv
 
 func (result *projectStatus) forProject(projectUUID string) (*GetProjectEnvironmentStatusResponse, error) {
 	if !strings.EqualFold(result.ProjectUuid.String(), projectUUID) {
-		return nil, fmt.Errorf("unexpected project UUID in Portal response")
+		return nil, fmt.Errorf("unexpected project UUID in portal response")
 	}
 	for _, env := range result.Environments {
 		if env.ProjectUuid != result.ProjectUuid || (env.ProjectId != nil && *env.ProjectId != result.ProjectId) {
-			return nil, fmt.Errorf("unexpected project in Portal environment list")
+			return nil, fmt.Errorf("unexpected project in portal environment list")
 		}
 	}
 	return &result.GetProjectEnvironmentStatusResponse, nil
@@ -46,7 +46,7 @@ func (c *Client) GetEnvironment(environmentUUID string) (*GetEnvironmentResponse
 		return nil, err
 	}
 	if !strings.EqualFold(result.EnvironmentUuid.String(), environmentUUID) {
-		return nil, fmt.Errorf("unexpected environment UUID in Portal response")
+		return nil, fmt.Errorf("unexpected environment UUID in portal response")
 	}
 	return &result.GetEnvironmentResponse, nil
 }
@@ -152,7 +152,7 @@ func (s *projectStatus) UnmarshalJSON(data []byte) error {
 }
 
 // Check required fields before zero values or normalized UUIDs can hide
-// missing or malformed data. Projects may omit the Free offer entirely.
+// missing or malformed data. Projects may omit the free offer entirely.
 func (s *projectStatus) validateFreeOption(raw json.RawMessage) error {
 	if raw == nil {
 		return nil
@@ -166,22 +166,22 @@ func (s *projectStatus) validateFreeOption(raw json.RawMessage) error {
 	free := s.FreeOption
 	if free == nil || kjson.UnmarshalCaseSensitivePreserveInts(raw, &fields) != nil ||
 		free.Family != Free || !validFreeCount(fields.AvailableCount) || fields.WaitlistEligible == nil || free.Blockers == nil {
-		return fmt.Errorf("invalid Free environment option")
+		return fmt.Errorf("invalid free environment option")
 	}
 	for _, blocker := range free.Blockers {
 		switch blocker {
 		case OrganizationRoleRequired, VerifiedEmailRequired, UserQuota, SharedCapacity, TemporarilyUnavailable:
 		default:
-			return fmt.Errorf("invalid Free environment blocker")
+			return fmt.Errorf("invalid free environment blocker")
 		}
 	}
 	if free.OptionId == nil {
 		if free.AvailableCount > 0 || fields.OptionID != nil {
-			return fmt.Errorf("missing Free environment option ID")
+			return fmt.Errorf("missing free environment option ID")
 		}
 	} else {
 		if strings.TrimSpace(*free.OptionId) == "" {
-			return fmt.Errorf("empty Free environment option ID")
+			return fmt.Errorf("empty free environment option ID")
 		}
 		for _, paid := range s.CreationOptions {
 			if paid.OptionId == *free.OptionId {
@@ -211,18 +211,18 @@ func validateFreeQuota(raw json.RawMessage) error {
 	}
 	if kjson.UnmarshalCaseSensitivePreserveInts(raw, &quota) != nil ||
 		!validFreeCount(quota.Used) || !validFreeCount(quota.Limit) || quota.Occupants == nil {
-		return fmt.Errorf("invalid Free environment quota")
+		return fmt.Errorf("invalid free environment quota")
 	}
 	// The caller may see only some occupants. Usage comes from the quota.
 	for _, row := range quota.Occupants {
 		if !IsValidUUID(row.EnvironmentUUID) || !IsValidUUID(row.ProjectUUID) || row.Name == nil ||
 			row.PortalURL == nil || row.EnvironmentID == "" || row.ProjectID == "" {
-			return fmt.Errorf("invalid Free environment quota occupant")
+			return fmt.Errorf("invalid free environment quota occupant")
 		}
 		switch row.State {
 		case Provisioning, Running, Sleeping, TearingDown, Released:
 		default:
-			return fmt.Errorf("invalid Free environment quota occupant state")
+			return fmt.Errorf("invalid free environment quota occupant state")
 		}
 	}
 	return nil

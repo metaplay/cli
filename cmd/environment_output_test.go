@@ -22,7 +22,7 @@ func TestWriteEnvironmentOverview(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{
  "projectId":"blue-game","projectUuid":"22222222-2222-4222-8222-222222222222",
  "environments":[
- {"name":"Dev","family":"development","size":"small","environmentUuid":"11111111-1111-4111-8111-111111111111","infrastructure":{"status":"ready"},"deployment":{"status":"absent"}},
+ {"name":"Dev","environmentId":"blue-game-dev","family":"development","size":"small","environmentUuid":"11111111-1111-4111-8111-111111111111","infrastructure":{"status":"ready"},"deployment":{"status":"absent"}},
  {"name":"Nap","family":"free","freeState":"sleeping","infrastructure":{"status":"ready"},"deployment":{"status":"unknown"}},
  {"name":"New","infrastructure":{"status":"creating"},"deployment":{"status":"absent"}},
  {"name":"Soon","freeState":"provisioning","infrastructure":{"status":"creating"},"deployment":{"status":"unknown"}},
@@ -31,18 +31,19 @@ func TestWriteEnvironmentOverview(t *testing.T) {
 		t.Fatal(err)
 	}
 	var b bytes.Buffer
-	if err := writeEnvironmentOverview(&b, &project, false, "text"); err != nil {
+	if err := writeEnvironmentOverview(&b, &project, "", false, "text"); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Name Family Size Environment Server", "Dev development small ready absent", "Nap free - sleeping -", "New - - creating -", "Soon - - provisioning -", "Test - - restricted unknown", "Partial results."}
+	// A blank line opens the view and separates the title, table and notes.
+	want := []string{"", "Environments in blue-game", "", "NAME ID FAMILY SIZE INFRA SERVER", "Dev blue-game-dev development small ready not deployed", "Nap - free - sleeping -", "New - - - provisioning -", "Soon - - - provisioning -", "Test - - - no access unknown", "", "Inspect one with 'metaplay get env ID --project-id blue-game'.", "Partial results.", ""}
 	lines := strings.Split(b.String(), "\n")
 	for i, row := range want {
-		if len(lines) <= i+1 || !strings.HasPrefix(strings.Join(strings.Fields(lines[i+1]), " "), row) {
-			t.Fatalf("missing row %q in %s", row, b.String())
+		if len(lines) <= i || !strings.HasPrefix(strings.Join(strings.Fields(lines[i]), " "), row) || (row == "" && lines[i] != "") {
+			t.Fatalf("line %d: missing %q in %s", i, row, b.String())
 		}
 	}
 	b.Reset()
-	if err := writeEnvironmentOverview(&b, &project, false, "json"); err != nil {
+	if err := writeEnvironmentOverview(&b, &project, "", false, "json"); err != nil {
 		t.Fatal(err)
 	}
 	var out environmentOverviewOutput
@@ -66,16 +67,16 @@ func TestWriteEnvironmentInspection(t *testing.T) {
 		t.Fatal(err)
 	}
 	var b bytes.Buffer
-	if err := writeEnvironmentInspection(&b, &env, nil, "text"); err != nil {
+	if err := writeEnvironmentInspection(&b, &env, "Blue Game", nil, "text"); err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"Portal", "Project ID: blue-game", "Infrastructure", "Stack domain: stack.example.com", "Verify that the environment ID and stack domain in metaplay-project.yaml", "Game server", "https://example.com/dev", "Last deployment: 2026-03-01T10:00:00Z", "Helm: 1 (update available to 2)", "SDK: 3\n", ".NET: 8 (update available to 9)", "metaplay get server-info blue-game-dev", "metaplay debug server-status blue-game-dev"} {
+	for _, part := range []string{"\nEnvironment\n", "Project: Blue Game (blue-game)", "State:   unknown", "\n\nInfrastructure\n", "Stack:  stack.example.com", "check that it is stack.example.com", "\n\nGame server\n", "https://example.com/dev", "(2026-03-01 10:00 UTC)", "Helm:            1 (update available to 2)", "SDK:             3\n", ".NET:            8 (update available to 9)", "metaplay get server-info blue-game-dev", "metaplay debug server-status blue-game-dev"} {
 		if !strings.Contains(b.String(), part) {
 			t.Fatalf("missing %q in %s", part, b.String())
 		}
 	}
 	b.Reset()
-	if err := writeEnvironmentInspection(&b, &env, &environmentDetailsOutput{}, "json"); err != nil {
+	if err := writeEnvironmentInspection(&b, &env, "", &environmentDetailsOutput{}, "json"); err != nil {
 		t.Fatal(err)
 	}
 	var out environmentInspectionOutput
@@ -102,7 +103,7 @@ func TestAvailableEnvironmentOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	var b bytes.Buffer
-	if err := writeEnvironmentOverview(&b, &project, true, "json"); err != nil {
+	if err := writeEnvironmentOverview(&b, &project, "", true, "json"); err != nil {
 		t.Fatal(err)
 	}
 	var out availableEnvironmentsOutput
@@ -114,12 +115,16 @@ func TestAvailableEnvironmentOutput(t *testing.T) {
 		len(out.Blockers) != 2 || strings.Contains(b.String(), "subscription") || strings.Contains(b.String(), `"environments"`) {
 		t.Fatal(b.String())
 	}
+	// Labels name the options for people. Blocker codes follow one spelling, whatever the portal sent.
+	if out.Options[0].Option != "development-small" || out.Blockers[0].Code != "CAPACITY_UNAVAILABLE" || out.Blockers[0].Option != "development-medium" || out.Blockers[1].Code != "ADMINISTRATOR_REQUIRED" {
+		t.Fatal(b.String())
+	}
 	b.Reset()
 	project.FreeOption.Blockers = []portalapi.GetProjectEnvironmentStatusResponseFreeOptionBlockers{portalapi.VerifiedEmailRequired}
 	project.CreateEnvironment.Available = false
 	reason := portalapi.GetProjectEnvironmentStatusResponseCreateEnvironmentReasonPermissionRequired
 	project.CreateEnvironment.Reason = &reason
-	if err := writeEnvironmentOverview(&b, &project, true, "text"); err != nil {
+	if err := writeEnvironmentOverview(&b, &project, "", true, "text"); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(b.String(), "No environments available") || !strings.Contains(b.String(), "permission") || !strings.Contains(b.String(), "free") || !strings.Contains(b.String(), "email") {
@@ -145,7 +150,7 @@ func TestEnvironmentObservationErrors(t *testing.T) {
 			project.Environments[0].Infrastructure.Status = portalapi.GetProjectEnvironmentStatusResponseEnvironmentsInfrastructureStatus(tc.infra)
 			project.Environments[0].Deployment.Status = portalapi.GetProjectEnvironmentStatusResponseEnvironmentsDeploymentStatus(tc.server)
 			var b bytes.Buffer
-			if err := writeEnvironmentOverview(&b, &project, false, "json"); err != nil {
+			if err := writeEnvironmentOverview(&b, &project, "", false, "json"); err != nil {
 				t.Fatal(err)
 			}
 			var overview environmentOverviewOutput
@@ -159,7 +164,7 @@ func TestEnvironmentObservationErrors(t *testing.T) {
 			var env portalapi.GetEnvironmentResponse
 			env.Infrastructure.Status = portalapi.GetEnvironmentResponseInfrastructureStatus(tc.infra)
 			env.Deployment.Status = portalapi.GetEnvironmentResponseDeploymentStatus(tc.server)
-			if err := writeEnvironmentInspection(&b, &env, nil, "json"); err != nil {
+			if err := writeEnvironmentInspection(&b, &env, "", nil, "json"); err != nil {
 				t.Fatal(err)
 			}
 			var detail environmentInspectionOutput
@@ -179,10 +184,39 @@ func TestEnvironmentWithoutServer(t *testing.T) {
 	env.Infrastructure.Status = "ready"
 	env.Deployment.Status = "absent"
 	var b bytes.Buffer
-	if err := writeEnvironmentInspection(&b, &env, nil, "text"); err != nil {
+	if err := writeEnvironmentInspection(&b, &env, "", nil, "text"); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(b.String(), "metaplay deploy server --help") || strings.Contains(b.String(), "server-info") || strings.Contains(b.String(), "server-status") {
 		t.Fatal(b.String())
+	}
+}
+
+// JSON reports times in UTC and keeps the precision the portal sent.
+func TestNormalizeEnvironmentTime(t *testing.T) {
+	for raw, want := range map[string]string{
+		"2026-03-01T12:00:00.9+02:00": "2026-03-01T10:00:00.9Z",
+		"2026-03-01T10:00:00Z":        "2026-03-01T10:00:00Z",
+		"not a time":                  "not a time",
+	} {
+		if got := normalizeEnvironmentTime(&raw); got == nil || *got != want {
+			t.Errorf("%s: got %v, want %s", raw, got, want)
+		}
+	}
+	if normalizeEnvironmentTime(nil) != nil {
+		t.Error("a missing time must stay missing")
+	}
+}
+
+// A command printed for later must find the environment from any directory.
+func TestInspectEnvironmentCommand(t *testing.T) {
+	for _, tc := range []struct{ id, project, uuid, want string }{
+		{"blue-game-qa", "blue-game", "u", "metaplay get env blue-game-qa --project-id blue-game"},
+		{"blue-game-qa", "", "u", "metaplay get env u"},
+		{"", "blue-game", "u", "metaplay get env u"},
+	} {
+		if got := inspectEnvironmentCommand(tc.id, tc.project, tc.uuid); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
 	}
 }

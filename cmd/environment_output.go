@@ -11,6 +11,9 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/dustin/go-humanize"
 
 	"github.com/metaplay/cli/pkg/portalapi"
 	"github.com/metaplay/cli/pkg/styles"
@@ -78,6 +81,67 @@ func environmentValue[T ~string](s *T) string {
 	return string(*s)
 }
 
+// nameWithID labels a project or an environment for people. The ID follows
+// the display name because later commands take it.
+func nameWithID(name, id string) string {
+	if name == "" || name == id {
+		return id
+	}
+	if id == "" {
+		return name
+	}
+	return name + " (" + id + ")"
+}
+
+// inspectEnvironmentCommand is a command that finds the environment from any
+// directory. An ID alone is looked up in the current directory's project
+// first, so name the project with it. A UUID needs no project.
+func inspectEnvironmentCommand(environmentID, projectID, environmentUUID string) string {
+	if environmentID == "" || projectID == "" {
+		return "metaplay get env " + cmp.Or(environmentUUID, environmentID)
+	}
+	return "metaplay get env " + environmentID + " --project-id " + projectID
+}
+
+// Text views open with a blank line, separate their sections with one and
+// close with one, as the other listing commands do.
+func writeEnvironmentSection(b *strings.Builder, title string, suffix ...string) {
+	fmt.Fprintln(b)
+	fmt.Fprintln(b, strings.TrimSpace(styles.RenderTitle(title)+" "+strings.Join(suffix, " ")))
+}
+
+// Align the labels of one section and skip fields without a value.
+func writeEnvironmentFields(b *strings.Builder, fields [][2]string) {
+	width := 0
+	for _, field := range fields {
+		if field[1] != "" {
+			width = max(width, len(field[0]))
+		}
+	}
+	for _, field := range fields {
+		if field[1] != "" {
+			fmt.Fprintf(b, "  %-*s %s\n", width+1, field[0]+":", styles.RenderTechnical(field[1]))
+		}
+	}
+}
+
+func writeEnvironmentNote(b *strings.Builder, text string) {
+	fmt.Fprintln(b)
+	fmt.Fprintln(b, styles.RenderMuted("  "+text))
+}
+
+const environmentPartialNote = "Partial results. Some status information is unavailable."
+
+// The portal reports times in more than one layout. Show people a relative
+// time and the UTC minute. An unreadable value passes through unchanged.
+func environmentTimeText(raw string) string {
+	t, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		return raw
+	}
+	return humanize.Time(t) + " (" + t.UTC().Format("2006-01-02 15:04 UTC") + ")"
+}
+
 func writeEnvironmentJSON(w io.Writer, value any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
@@ -88,6 +152,32 @@ func writeEnvironmentJSON(w io.Writer, value any) error {
 // expected to be running. Only the text view substitutes a dash.
 func (e environmentOutput) serverExpected() bool {
 	return e.FreeState != "sleeping" && e.FreeState != "provisioning" && e.Infrastructure.Status != "creating" && e.Infrastructure.Status != "not-provisioned"
+}
+
+// environmentStatusText words a reported state for people. JSON keeps the
+// portal's values, and the text views compare those before wording them.
+func environmentStatusText(status string) string {
+	switch status {
+	case "-":
+		return status
+	case "creating":
+		return "provisioning"
+	case "not-provisioned":
+		return "not provisioned"
+	case "destroying", "tearing_down":
+		return "deleting"
+	case "destroying-failed":
+		return "deletion failed"
+	case "pending-removal":
+		return "pending deletion"
+	case "released":
+		return "deleted"
+	case "absent":
+		return "not deployed"
+	case "restricted":
+		return "no access"
+	}
+	return strings.NewReplacer("_", " ", "-", " ").Replace(status)
 }
 
 func (e environmentOutput) statusText() (string, string) {
@@ -101,9 +191,22 @@ func (e environmentOutput) statusText() (string, string) {
 	return infra, server
 }
 
+// Report every readable time in UTC, whatever layout the portal used.
+func normalizeEnvironmentTime(raw *string) *string {
+	if raw == nil {
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, *raw)
+	if err != nil {
+		return raw
+	}
+	normalized := t.UTC().Format(time.RFC3339Nano)
+	return &normalized
+}
+
 func (e *environmentOutput) observe(infra, server string, last *string) {
 	e.Infrastructure.Status = cmp.Or(infra, "unknown")
-	e.Deployment = deploymentOutput{cmp.Or(server, "unknown"), last}
+	e.Deployment = deploymentOutput{cmp.Or(server, "unknown"), normalizeEnvironmentTime(last)}
 	partial := func(status string) bool {
 		switch status {
 		case "error", "unknown", "unreachable", "restricted", "disconnected", "legacy":
@@ -114,11 +217,11 @@ func (e *environmentOutput) observe(infra, server string, last *string) {
 	e.Partial = partial(e.Infrastructure.Status) || (e.serverExpected() && partial(e.Deployment.Status))
 }
 
-func writeEnvironmentOverview(w io.Writer, status *portalapi.GetProjectEnvironmentStatusResponse, available bool, format string) error {
-	project := environmentProjectOutput{status.ProjectId, status.ProjectUuid.String()}
+func writeEnvironmentOverview(w io.Writer, status *portalapi.GetProjectEnvironmentStatusResponse, projectName string, available bool, format string) error {
 	if available {
-		return writeAvailableEnvironments(w, status, format)
+		return writeAvailableEnvironments(w, status, projectName, format)
 	}
+	project := environmentProjectOutput{status.ProjectId, status.ProjectUuid.String()}
 	out := environmentOverviewOutput{
 		environmentProjectOutput: project, PortalURL: status.PortalUrl,
 		Environments: make([]environmentOutput, 0, len(status.Environments)),
@@ -138,21 +241,24 @@ func writeEnvironmentOverview(w io.Writer, status *portalapi.GetProjectEnvironme
 		return writeEnvironmentJSON(w, out)
 	}
 	var b strings.Builder
-	fmt.Fprintln(&b, styles.RenderTitle("Environments"), out.ProjectID)
+	writeEnvironmentSection(&b, "Environments", "in", nameWithID(projectName, out.ProjectID))
+	fmt.Fprintln(&b)
 	var rows [][]string
 	for _, e := range out.Environments {
 		infra, server := e.statusText()
-		rows = append(rows, []string{e.Name, cmp.Or(environmentValue(e.Family), "-"), cmp.Or(environmentValue(e.Size), "-"), infra, server})
+		rows = append(rows, []string{e.Name, cmp.Or(e.EnvironmentID, "-"), cmp.Or(environmentValue(e.Family), "-"), cmp.Or(environmentValue(e.Size), "-"), environmentStatusText(infra), environmentStatusText(server)})
 	}
 	if len(rows) == 0 {
 		fmt.Fprintln(&b, "  No visible environments.")
 	} else {
-		columns := []textColumn{{"Name", styles.RenderTechnical}, {"Family", nil}, {"Size", nil}, {"Environment", nil}, {"Server", nil}}
+		columns := []textColumn{{"NAME", nil}, {"ID", styles.RenderTechnical}, {"FAMILY", nil}, {"SIZE", nil}, {"INFRA", nil}, {"SERVER", nil}}
 		fmt.Fprintln(&b, strings.Join(renderTextTable(columns, rows), "\n"))
+		writeEnvironmentNote(&b, "Inspect one with '"+inspectEnvironmentCommand("ID", out.ProjectID, "ID")+"'.")
+		if out.Partial {
+			fmt.Fprintln(&b, styles.RenderMuted("  "+environmentPartialNote))
+		}
 	}
-	if out.Partial {
-		fmt.Fprintln(&b, "Partial results. Some status information is unavailable.")
-	}
+	fmt.Fprintln(&b)
 	_, err := io.WriteString(w, b.String())
 	return err
 }
@@ -168,7 +274,7 @@ func (v environmentVersionOutput) text() string {
 	return current
 }
 
-func writeEnvironmentInspection(w io.Writer, status *portalapi.GetEnvironmentResponse, details *environmentDetailsOutput, format string) error {
+func writeEnvironmentInspection(w io.Writer, status *portalapi.GetEnvironmentResponse, projectName string, details *environmentDetailsOutput, format string) error {
 	out := environmentInspectionOutput{
 		environmentProjectOutput: environmentProjectOutput{environmentValue(status.ProjectId), status.ProjectUuid.String()},
 		environmentOutput: environmentOutput{
@@ -190,54 +296,60 @@ func writeEnvironmentInspection(w io.Writer, status *portalapi.GetEnvironmentRes
 		return writeEnvironmentJSON(w, out)
 	}
 	var b strings.Builder
-	fmt.Fprintln(&b, styles.RenderTitle("Portal"))
-	fmt.Fprintf(&b, "  Name: %s\n  Environment ID: %s\n", out.Name, out.EnvironmentID)
-	fmt.Fprintf(&b, "  Environment UUID: %s\n", out.EnvironmentUUID)
-	if out.ProjectID != "" {
-		fmt.Fprintf(&b, "  Project ID: %s\n", out.ProjectID)
+	writeEnvironmentSection(&b, "Environment")
+	// An active environment needs no remark. Other states do.
+	state := ""
+	if out.Lifecycle != "active" {
+		state = environmentStatusText(cmp.Or(out.Lifecycle, "unknown"))
 	}
-	fmt.Fprintf(&b, "  Project UUID: %s\n", out.ProjectUUID)
-	fmt.Fprintf(&b, "  Lifecycle: %s\n  %s\n", cmp.Or(out.Lifecycle, "unknown"), out.PortalURL)
-	fmt.Fprintln(&b, "\n"+styles.RenderTitle("Infrastructure"))
-	fmt.Fprintf(&b, "  Stack domain: %s\n", cmp.Or(out.StackDomain, "unknown"))
-	fmt.Fprintf(&b, "  Family: %s\n  Size: %s\n  Status: %s\n", cmp.Or(environmentValue(out.Family), "-"), cmp.Or(environmentValue(out.Size), "-"), out.Infrastructure.Status)
-	if out.FreeState != "" {
-		fmt.Fprintf(&b, "  State: %s\n", out.FreeState)
-	}
-	fmt.Fprintln(&b, "\n"+styles.RenderTitle("Game server"))
-	_, server := out.statusText()
-	fmt.Fprintf(&b, "  Status: %s\n", server)
+	writeEnvironmentFields(&b, [][2]string{
+		{"Name", out.Name}, {"ID", out.EnvironmentID}, {"UUID", out.EnvironmentUUID},
+		{"Project", nameWithID(projectName, cmp.Or(out.ProjectID, out.ProjectUUID))},
+		{"State", state}, {"Portal", out.PortalURL},
+	})
+	writeEnvironmentSection(&b, "Infrastructure")
+	infra, server := out.statusText()
+	writeEnvironmentFields(&b, [][2]string{
+		{"Stack", cmp.Or(out.StackDomain, "unknown")},
+		{"Family", cmp.Or(environmentValue(out.Family), "-")}, {"Size", cmp.Or(environmentValue(out.Size), "-")},
+		{"Status", environmentStatusText(infra)},
+	})
+	writeEnvironmentSection(&b, "Game server")
 	last := environmentValue(out.Deployment.LastDeployedAt)
 	if last == "" && (server == "absent" || server == "-") {
 		last = "-"
+	} else if last != "" {
+		last = environmentTimeText(last)
 	}
-	fmt.Fprintf(&b, "  Last deployment: %s\n", cmp.Or(last, "unknown"))
+	fields := [][2]string{{"Status", environmentStatusText(server)}, {"Last deployment", cmp.Or(last, "unknown")}}
 	if v := out.Versions; v != nil {
-		fmt.Fprintf(&b, "  Helm: %s\n  SDK: %s\n  .NET: %s\n", v.Helm.text(), v.SDK.text(), v.Dotnet.text())
+		fields = append(fields, [2]string{"Helm", v.Helm.text()}, [2]string{"SDK", v.SDK.text()}, [2]string{".NET", v.Dotnet.text()})
+	}
+	writeEnvironmentFields(&b, fields)
+	if details != nil {
+		details.writeText(&b)
 	}
 	if out.Partial {
-		fmt.Fprintln(&b, "Partial results. Some status information is unavailable.")
-	}
-	if details != nil {
-		if err := details.writeText(&b); err != nil {
-			return err
-		}
+		writeEnvironmentNote(&b, environmentPartialNote)
 	}
 	if server == "-" {
-		fmt.Fprintln(&b, "\nCheck again with", styles.RenderPrompt("metaplay get env "+out.EnvironmentUUID))
+		writeEnvironmentSection(&b, "Next steps")
+		fmt.Fprintln(&b, "  Check again with", styles.RenderPrompt(inspectEnvironmentCommand(out.EnvironmentID, out.ProjectID, out.EnvironmentUUID)))
 	} else if server == "absent" {
+		writeEnvironmentSection(&b, "Next steps")
 		if out.Infrastructure.Status == "ready" {
-			fmt.Fprintln(&b, "\nFor deployment instructions, run", styles.RenderPrompt("metaplay deploy server --help"))
+			fmt.Fprintln(&b, "  For deployment instructions, run", styles.RenderPrompt("metaplay deploy server --help"))
 		} else {
-			fmt.Fprintln(&b, "\nCheck infrastructure status in the Portal before deploying a game server.")
+			fmt.Fprintln(&b, "  Check infrastructure status in the portal before deploying a game server.")
 		}
 	} else if out.EnvironmentID != "" {
-		fmt.Fprintln(&b, "\n"+styles.RenderTitle("Next commands"))
-		fmt.Fprintln(&b, "  Verify that the environment ID and stack domain in metaplay-project.yaml match this environment first.")
-		fmt.Fprintln(&b, "  These commands can target a different stack with the same environment ID.")
+		writeEnvironmentSection(&b, "Next steps")
 		fmt.Fprintln(&b, " ", styles.RenderPrompt("metaplay get server-info "+out.EnvironmentID))
 		fmt.Fprintln(&b, " ", styles.RenderPrompt("metaplay debug server-status "+out.EnvironmentID))
+		fmt.Fprintln(&b, styles.RenderMuted("  Run these in the project directory. They use the stack that metaplay-project.yaml"))
+		fmt.Fprintln(&b, styles.RenderMuted("  names for this environment ID, so check that it is "+cmp.Or(out.StackDomain, "this stack")+"."))
 	}
+	fmt.Fprintln(&b)
 	_, err := io.WriteString(w, b.String())
 	return err
 }
@@ -251,7 +363,9 @@ type availableEnvironmentsOutput struct {
 	Blockers  []environmentBlockerOutput `json:"blockers"`
 }
 
+// Option is the label people type. OptionID stays the exact identity.
 type environmentOptionOutput struct {
+	Option         string `json:"option"`
 	OptionID       string `json:"optionId"`
 	Family         string `json:"family"`
 	Size           string `json:"size,omitempty"`
@@ -261,29 +375,62 @@ type environmentOptionOutput struct {
 type environmentBlockerOutput struct {
 	Code     string `json:"code"`
 	Message  string `json:"message"`
+	Option   string `json:"option,omitempty"`
 	OptionID string `json:"optionId,omitempty"`
 	Family   string `json:"family,omitempty"`
 	Size     string `json:"size,omitempty"`
+	// The text view shows these in place of Message, one per line.
+	lines []string
+}
+
+// environmentOptionLabel joins family and size, such as development-small.
+// A family without sizes is its own label.
+func environmentOptionLabel(family, size string) string {
+	label := strings.ToLower(strings.TrimSpace(family))
+	if size = strings.ToLower(strings.TrimSpace(size)); size != "" && label != "" {
+		label += "-" + size
+	}
+	return strings.Join(strings.Fields(label), "-")
+}
+
+func newEnvironmentOption(optionID, family, size string, count *int) environmentOptionOutput {
+	return environmentOptionOutput{Option: environmentOptionLabel(family, size), OptionID: optionID, Family: family, Size: size, AvailableCount: count}
+}
+
+// Labels are unique unless two exact options share family and size.
+func ambiguousEnvironmentLabels(options []environmentOptionOutput) map[string]bool {
+	seen, repeated := map[string]bool{}, map[string]bool{}
+	for _, option := range options {
+		if seen[option.Option] {
+			repeated[option.Option] = true
+		}
+		seen[option.Option] = true
+	}
+	return repeated
 }
 
 func (out *availableEnvironmentsOutput) block(option environmentOptionOutput, code string) {
 	var message string
+	// The portal spells these reasons in several styles. Report them the way
+	// error codes are spelled.
 	switch code {
 	case "permission-required":
+		code = "PERMISSION_REQUIRED"
 		message = "Ask an administrator for permission to create environments."
 	case "capacityExhausted", "capacity-unavailable":
-		message = "No capacity is available. Check the project in the Portal."
+		code = "CAPACITY_UNAVAILABLE"
+		message = "No capacity is available. Check the project in the portal."
 	case "planEnding", "incompleteTerms":
-		code = "administrator_required"
-		message = "Ask a project administrator to review availability in the Portal."
+		code = "ADMINISTRATOR_REQUIRED"
+		message = "Ask a project administrator to review availability in the portal."
 	case "billing-unavailable":
-		code = "temporarily_unavailable"
+		code = "TEMPORARILY_UNAVAILABLE"
 		message = "Capacity is temporarily unavailable. Try again later."
 	default:
-		code = "unavailable"
-		message = "Check availability in the Portal."
+		code = "UNAVAILABLE"
+		message = "Check availability in the portal."
 	}
-	out.Blockers = append(out.Blockers, environmentBlockerOutput{code, message, option.OptionID, option.Family, option.Size})
+	out.Blockers = append(out.Blockers, environmentBlockerOutput{Code: code, Message: message, Option: option.Option, OptionID: option.OptionID, Family: option.Family, Size: option.Size})
 }
 
 // An option ID identifies an exact choice. Different IDs can have identical
@@ -325,7 +472,7 @@ func availableEnvironmentChoices(status *portalapi.GetProjectEnvironmentStatusRe
 	}
 	allowed := status.CreateEnvironment.Available
 	for _, item := range status.CreationOptions {
-		collectEnvironmentOption(&out, environmentOptionOutput{item.OptionId, string(item.Family), item.Size, item.AvailableCount}, item.Blockers, allowed)
+		collectEnvironmentOption(&out, newEnvironmentOption(item.OptionId, string(item.Family), item.Size, item.AvailableCount), item.Blockers, allowed)
 	}
 	addFreeChoice(&out, status)
 	if !allowed {
@@ -337,41 +484,71 @@ func availableEnvironmentChoices(status *portalapi.GetProjectEnvironmentStatusRe
 	return out
 }
 
-func writeAvailableEnvironments(w io.Writer, status *portalapi.GetProjectEnvironmentStatusResponse, format string) error {
+func writeAvailableEnvironments(w io.Writer, status *portalapi.GetProjectEnvironmentStatusResponse, projectName, format string) error {
 	out := availableEnvironmentChoices(status)
 	if format == "json" {
 		return writeEnvironmentJSON(w, out)
 	}
 	var b strings.Builder
-	fmt.Fprintln(&b, styles.RenderTitle("Available environments"), out.ProjectID)
+	writeAvailableEnvironmentsText(&b, out, projectName)
+	fmt.Fprintln(&b)
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+func writeAvailableEnvironmentsText(b *strings.Builder, out availableEnvironmentsOutput, projectName string) {
+	writeEnvironmentSection(b, "Available environments", "in", nameWithID(projectName, out.ProjectID))
+	fmt.Fprintln(b)
+	repeated := ambiguousEnvironmentLabels(out.Options)
+	columns := []textColumn{{"OPTION", styles.RenderTechnical}, {"AVAILABLE", nil}}
+	if len(repeated) > 0 {
+		columns = append(columns, textColumn{"OPTION ID", nil})
+	}
 	var rows [][]string
 	for _, option := range out.Options {
 		count := "unlimited"
 		if option.AvailableCount != nil {
 			count = strconv.Itoa(*option.AvailableCount)
 		}
-		rows = append(rows, []string{option.OptionID, option.Family, cmp.Or(option.Size, "-"), count})
+		row := []string{option.Option, count}
+		if len(repeated) > 0 {
+			id := ""
+			if repeated[option.Option] {
+				id = option.OptionID
+			}
+			row = append(row, id)
+		}
+		rows = append(rows, row)
 	}
 	if len(rows) == 0 {
-		fmt.Fprintln(&b, "  No environments available.")
+		fmt.Fprintln(b, "  No environments available.")
 	} else {
-		columns := []textColumn{{"Option ID", styles.RenderTechnical}, {"Family", nil}, {"Size", nil}, {"Count", nil}}
-		fmt.Fprintln(&b, strings.Join(renderTextTable(columns, rows), "\n"))
+		fmt.Fprintln(b, strings.Join(renderTextTable(columns, rows), "\n"))
 	}
-	if len(out.Blockers) > 0 {
-		fmt.Fprintln(&b, "\n"+styles.RenderTitle("Blockers"))
-		for _, blocker := range out.Blockers {
-			label := strings.TrimSpace(blocker.Family + " " + blocker.Size)
-			if label != "" {
-				label += ": "
-			}
-			fmt.Fprintln(&b, "  "+label+blocker.Message)
-		}
-		if out.Quota != nil {
-			fmt.Fprintln(&b, out.Quota.text())
-		}
-		fmt.Fprintln(&b, "  "+out.PortalURL)
+	writeUnavailableEnvironments(b, out)
+}
+
+func writeUnavailableEnvironments(b *strings.Builder, out availableEnvironmentsOutput) {
+	if len(out.Blockers) == 0 {
+		return
 	}
-	_, err := io.WriteString(w, b.String())
-	return err
+	writeEnvironmentSection(b, "Unavailable")
+	for _, blocker := range out.Blockers {
+		label, indent := blocker.Option, "  "
+		if label != "" {
+			indent += strings.Repeat(" ", len(label)+2)
+			label = styles.RenderTechnical(label) + ": "
+		}
+		lines := blocker.lines
+		if len(lines) == 0 {
+			lines = []string{blocker.Message}
+		}
+		fmt.Fprintln(b, "  "+label+lines[0])
+		for _, line := range lines[1:] {
+			fmt.Fprintln(b, indent+line)
+		}
+	}
+	if out.PortalURL != "" {
+		writeEnvironmentNote(b, "Project in the portal: "+out.PortalURL)
+	}
 }

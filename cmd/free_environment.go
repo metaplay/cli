@@ -13,41 +13,49 @@ import (
 	"github.com/metaplay/cli/pkg/portalapi"
 )
 
+// The free family has no sizes, so its option label is the family name.
+const freeOptionLabel = "free"
+
 // An absent offer and an advertised option with a blocker require different
 // guidance. Keep the shortcut out of discovery and never infer eligibility.
 func freeCreationFailure(code string, quota *environmentQuotaOutput, eligible bool) environmentFailure {
 	failure := environmentFailure{Code: code, Details: &environmentFailureDetails{}}
-	if quota != nil && quota.Used > 0 {
+	if code == "FREE_USER_QUOTA" || (quota != nil && quota.Used > 0) {
 		failure.Details.Quota = quota
 	}
 	switch code {
 	case "FREE_USER_QUOTA":
-		failure.Message = "Your Free quota is occupied across organizations."
-		failure.Details.Quota = quota
-		failure.NextStep = "Inspect the environments you can access or contact support. Sleeping environments and pending deletions still count."
+		failure.Message = quota.usage()
+		failure.labels = quota.counted()
+		failure.NextStep = quota.nextStep()
 	case "FREE_SHARED_CAPACITY":
-		failure.Message = "Shared Free capacity is full."
+		failure.Message = "All shared free capacity is in use."
 		failure.NextStep = "Check availability again later."
 		if eligible {
 			failure.Details.WaitlistEligible = true
-			failure.NextStep = "You can join the waitlist in the Portal or check availability later."
+			failure.NextStep = "Join the waitlist in the portal, or check availability again later."
 		}
 	case "FREE_VERIFICATION_REQUIRED":
-		failure.Message = "A verified email address is required."
-		failure.NextStep = "Verify your email at " + strings.TrimRight(common.PortalBaseURL, "/") + "/user or switch accounts with metaplay auth login."
+		failure.Message = "A free environment needs a verified email address."
+		failure.NextStep = "Verify your email at " + strings.TrimRight(common.PortalBaseURL, "/") + "/user, or sign in to another account with 'metaplay auth login'."
 	case "FREE_ORGANIZATION_ROLE_REQUIRED":
-		failure.Message = "Only an organization owner or administrator can claim a Free environment."
-		failure.NextStep = "Ask an organization owner about access."
+		failure.Message = "Only an organization owner or administrator can create a free environment."
+		failure.NextStep = "Ask an organization owner to create it or to change your role."
 	case "FREE_PROVISIONING_REFUSED":
-		failure.Message = "Provisioning was refused and the claim was released."
-		failure.NextStep = "Check current availability before trying again."
+		failure.Message = "The environment could not be provisioned, and your free quota is available again."
+		failure.NextStep = "Check availability with 'metaplay get env --available' and try again."
 	case "FREE_TEMPORARILY_UNAVAILABLE":
 		failure.Message = "Free environments are temporarily unavailable."
-		failure.NextStep = "Check availability later or contact support."
+		failure.NextStep = "Try again later, or contact support if this continues."
 	default:
 		failure.Code = "OPTION_UNAVAILABLE"
-		failure.Message = "The requested option is unavailable."
-		failure.NextStep = "Refresh the project's options with metaplay get env --available."
+		failure.Message = "The free option is not available."
+		failure.NextStep = "List the project's options with 'metaplay get env --available'."
+	}
+	// Another blocker comes first, but a reached limit would stop creation
+	// next. Show it now so that fixing the first is not a surprise.
+	if code != "FREE_USER_QUOTA" && code != "FREE_PROVISIONING_REFUSED" && quota != nil && quota.Limit > 0 && quota.Used >= quota.Limit {
+		failure.labels = append([]string{quota.alsoUsed()}, quota.counted()...)
 	}
 	return failure
 }
@@ -99,10 +107,14 @@ func addFreeChoice(out *availableEnvironmentsOutput, status *portalapi.GetProjec
 	}
 	id := environmentValue(free.OptionId)
 	if failure := freeOfferFailure(status); failure != nil {
-		out.Blockers = append(out.Blockers, environmentBlockerOutput{Code: failure.Code, Message: failure.Message + " " + failure.NextStep, Family: "free", OptionID: id})
+		blocker := environmentBlockerOutput{Code: failure.Code, Message: failure.Message + " " + failure.NextStep, Option: freeOptionLabel, Family: freeOptionLabel, OptionID: id}
+		if len(failure.labels) > 0 {
+			blocker.lines = slices.Concat([]string{failure.Message}, failure.labels, []string{failure.NextStep})
+		}
+		out.Blockers = append(out.Blockers, blocker)
 		out.Quota = failure.Details.Quota
 		out.WaitlistEligible = failure.Details.WaitlistEligible
 		return
 	}
-	out.Options = append(out.Options, environmentOptionOutput{OptionID: id, Family: "free", AvailableCount: &free.AvailableCount})
+	out.Options = append(out.Options, newEnvironmentOption(id, freeOptionLabel, "", &free.AvailableCount))
 }

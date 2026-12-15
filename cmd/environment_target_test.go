@@ -77,6 +77,7 @@ environments:
 		{name: "alias with explicit UUID", uuid: project, cwd: true, target: "alpha", want: []string{overview, detail}},
 		{name: "alias with explicit ID", id: "test-project", cwd: true, target: "alpha", want: []string{discovery, overview, detail}},
 		{name: "live name", uuid: project, target: "One", want: []string{overview, detail}},
+		{name: "live name in another letter case", uuid: project, target: "oNE", want: []string{overview, detail}},
 		{name: "alias cannot fall through to name", path: true, target: "Beta", code: "stale_alias", want: []string{discovery, overview}},
 		{name: "human ID across stacks", uuid: project, target: "shared", code: "ambiguous_environment", want: []string{overview}},
 		{name: "no checkout ambiguity", target: "shared", code: "ambiguous_environment", want: []string{lookup}},
@@ -85,10 +86,14 @@ environments:
 		{name: "detail lacks human project ID", target: first, id: "test-project", response: strings.Replace(a, `"projectId":"test-project",`, "", 1), want: []string{detail, overview}},
 		{name: "unknown target", target: "missing", uuid: project, code: "environment_not_found", want: []string{overview}},
 		{name: "missing selector", code: "usage"},
+		// A display name cannot be looked up without a project. An ID can, in any letter case.
+		{name: "name without a project", target: "QA East", code: "usage"},
+		{name: "no checkout human ID in capitals", target: "SHARED", rows: a, want: []string{lookup, detail}},
 		{name: "bad project UUID", uuid: "broken", code: "usage"},
 		{name: "directory mismatch", path: true, id: "other-project", code: "usage"},
-		{name: "project UUID mismatch", uuid: project, id: "other-project", code: "usage", want: []string{overview}},
-		{name: "environment mismatch", uuid: second, target: first, code: "usage", want: []string{detail}},
+		// A mismatch that only the portal reply reveals is a runtime failure, with no usage text.
+		{name: "project UUID mismatch", uuid: project, id: "other-project", code: "project_mismatch", want: []string{overview}},
+		{name: "environment mismatch", uuid: second, target: first, code: "project_mismatch", want: []string{detail}},
 		{name: "same project", uuid: project, id: "test-project", path: true, target: first, want: []string{detail}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -126,7 +131,7 @@ environments:
 			}))
 			common.PortalBaseURL = server.URL
 			client := portalapi.NewClient(&auth.TokenSet{AccessToken: "test"})
-			list, env, err := resolveLiveEnvironment(t.Context(), client, tc.uuid, tc.id, tc.target)
+			live, err := resolveLiveTarget(t.Context(), client, tc.uuid, tc.id, tc.target)
 			server.Close()
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("requests = %v, want %v", got, tc.want)
@@ -136,6 +141,7 @@ environments:
 				if err != nil {
 					t.Fatal(err)
 				}
+				list, env := live.Project, live.Environment
 				if tc.target == "" {
 					if list == nil || list.ProjectUuid.String() != project || env != nil {
 						t.Fatal("expected project overview")
@@ -149,17 +155,37 @@ environments:
 				}
 			default:
 				choices := []string{first, second}
-				if tc.code == "environment_changed" {
+				if tc.code == "environment_changed" || tc.code == "project_mismatch" {
 					choices = nil
 				}
 				var selection *environmentSelectionError
 				if !errors.As(err, &selection) || selection.Code != tc.code || !slices.Equal(selection.Choices, choices) || strings.Contains(selection.Message, ".example") {
 					t.Fatalf("unexpected selection error %#v", err)
 				}
+				// People get a name and an ID for each choice, and the project that was searched.
+				if tc.code == "environment_not_found" && tc.uuid != "" && (len(selection.Labels) != 2 || !strings.Contains(selection.Labels[0], "One (") || !strings.Contains(selection.Message, "test-project")) {
+					t.Fatalf("unhelpful selection error %#v", selection)
+				}
 			}
 			if data, err := os.ReadFile(file); err != nil || string(data) != config {
 				t.Fatal("local project file changed")
 			}
 		})
+	}
+}
+
+// A project file that cannot be read is a local problem, not a failed portal request.
+func TestUnreadableEnvironmentCheckout(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, metaproj.ConfigFileName), 0700); err != nil {
+		t.Fatal(err)
+	}
+	previous := flagProjectConfigPath
+	t.Cleanup(func() { flagProjectConfigPath = previous })
+	flagProjectConfigPath = dir
+	_, err := readEnvironmentCheckout()
+	var selection *environmentSelectionError
+	if !errors.As(err, &selection) || selection.Code != "project_file_unreadable" || selection.NextStep == "" {
+		t.Fatalf("unexpected error %#v", err)
 	}
 }

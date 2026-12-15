@@ -5,9 +5,11 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -22,34 +24,52 @@ import (
 
 type createEnvironmentOpts struct {
 	environmentCommandFlags
-	flagOptionID, flagName string
-	flagYes, flagFree      bool
+	flagOption, flagName string
+	flagYes              bool
 }
 
 func init() {
-	create := &cobra.Command{Use: "create", Short: "Create cloud resources"}
+	create := &cobra.Command{Use: "create", Short: "Create cloud resources", GroupID: "manage"}
 	rootCmd.AddCommand(create)
 	o := createEnvironmentOpts{}
 	cmd := &cobra.Command{
 		Use: "environment", Aliases: []string{"env"},
-		Short: "Create a cloud environment from existing capacity",
+		Short: "Create a cloud environment in a project",
 		Long: renderLong(&o, `
-    Choose a project, an available option and a display name.
-    Run 'metaplay get env --available' to find option IDs.
-    In scripts, specify a project, --option-id, --name and --yes.
-    JSON mode never prompts. Acceptance starts provisioning and leaves
-    your local project untouched.
+    Create a cloud environment for a project from what the project's plan
+    still has available.
+
+    In a terminal, the command asks for the project, the kind of environment
+    and a display name, then asks you to confirm. Flags answer the questions
+    in advance.
+
+    An option is named by its family and size, such as development-small.
+    'metaplay get env --available' lists the options of a project.
+
+    The command returns once provisioning has started. Provisioning
+    continues in the background and can take 10–15 minutes.
+    metaplay-project.yaml is left untouched. When the environment is ready,
+    run 'metaplay update project-environments' in the project directory.
+
+    Outside a terminal, and with --format=json, the command never prompts:
+    specify a project, --option, --name and --yes.
   `),
 		Example: renderExample(`
+    # Answer the questions in a terminal.
     metaplay create env --project-id blue-game
-    metaplay create env --project-uuid "$PROJECT_UUID" --option-id "$OPTION_ID" --name "QA East" --yes --format=json
+
+    # Create without prompts.
+    metaplay create env --project-id blue-game --option development-small --name "QA East" --yes
+
+    # In a script, select by UUID and read the JSON receipt.
+    metaplay create env --project-uuid "$PROJECT_UUID" --option development-small --name "QA East" --yes --format=json
   `),
 		Run: runCommand(&o),
 	}
 	o.register(cmd)
 	flags := cmd.Flags()
-	flags.Func("option-id", "Exact option `ID` from get env --available", environmentSelector(&o.flagOptionID))
-	flags.Func("name", "Environment display `name`", func(value string) error {
+	flags.Func("option", "Option `LABEL` to create, such as development-small (see 'metaplay get env --available')", environmentSelector(&o.flagOption, "option"))
+	flags.Func("name", "Display `name` of the new environment, such as \"QA East\"", func(value string) error {
 		if strings.TrimSpace(value) == "" {
 			return errors.New("missing name")
 		}
@@ -68,9 +88,7 @@ func init() {
 		o.flagName = value
 		return nil
 	})
-	flags.BoolVar(&o.flagYes, "yes", false, "Confirm creation without prompting")
-	flags.BoolVar(&o.flagFree, "free", false, "Select the advertised Free option")
-	flags.Lookup("free").Hidden = true
+	flags.BoolVar(&o.flagYes, "yes", false, "Create without asking for confirmation")
 	create.AddCommand(cmd)
 }
 
@@ -83,24 +101,28 @@ func (o *createEnvironmentOpts) Prepare(cmd *cobra.Command, args []string) error
 	if err := o.validate(cmd); err != nil {
 		return err
 	}
-	usage := func(message string) error {
-		return reportEnvironmentError(cmd, o.flagFormat, clierrors.NewUsageError(message))
-	}
 	if len(args) != 0 {
-		return usage("Use --name to specify the environment name")
-	}
-	if o.flagFree && o.flagOptionID != "" {
-		return usage("Specify only one creation option")
+		return o.usage(cmd, "Use --name to specify the environment name")
 	}
 	if !o.interactive() {
 		if o.flagProjectUUID == "" && o.flagProjectID == "" && flagProjectConfigPath == "" {
-			return usage("Specify --project-uuid, --project-id or --project for unattended creation")
+			return o.usage(cmd, "Outside a terminal, specify the project with --project-id, --project-uuid or --project")
 		}
-		if o.flagFree && (o.flagName == "" || !o.flagYes) {
-			return usage("Specify --name and --yes for unattended creation")
+		var missing []string
+		for _, flag := range []struct {
+			name string
+			set  bool
+		}{{"--option", o.flagOption != ""}, {"--name", o.flagName != ""}, {"--yes", o.flagYes}} {
+			if !flag.set {
+				missing = append(missing, flag.name)
+			}
 		}
-		if (o.flagOptionID == "" && !o.flagFree) || o.flagName == "" || !o.flagYes {
-			return usage("Specify --option-id, --name and --yes for unattended creation")
+		if len(missing) > 0 {
+			list := missing[len(missing)-1]
+			if len(missing) > 1 {
+				list = strings.Join(missing[:len(missing)-1], ", ") + " and " + list
+			}
+			return o.usage(cmd, "Outside a terminal, also specify "+list)
 		}
 	}
 	return nil
@@ -116,27 +138,30 @@ func (o *createEnvironmentOpts) Run(cmd *cobra.Command) error {
 		return err
 	}
 	client := portalapi.NewClient(tokens)
-	project, _, err := resolveLiveEnvironment(cmd.Context(), client, o.flagProjectUUID, o.flagProjectID, "")
+	live, err := resolveLiveTarget(cmd.Context(), client, o.flagProjectUUID, o.flagProjectID, "")
 	if err != nil {
 		return reportEnvironmentError(cmd, o.flagFormat, err)
 	}
-	id := project.ProjectUuid.String()
-	optionID := o.flagOptionID
-	if o.flagFree && project.FreeOption == nil {
-		return reportCreationError(cmd, o.flagFormat, id, &environmentSelectionError{Code: "OPTION_UNAVAILABLE", Message: "The requested option is unavailable."})
+	project := live.Project
+	target := creationTarget{UUID: project.ProjectUuid.String(), ID: project.ProjectId, Name: live.ProjectName}
+	// The portal decides whether free is offered. Naming it never authorizes a claim.
+	optionValue := o.flagOption
+	// Without an offer, "free" must never fall through to another option.
+	if project.FreeOption == nil && strings.EqualFold(strings.TrimSpace(optionValue), freeOptionLabel) {
+		return reportCreationError(cmd, o.flagFormat, target, unavailableEnvironmentOption(optionValue))
 	}
 	if free := project.FreeOption; free != nil {
 		freeID := environmentValue(free.OptionId)
-		if o.flagFree || (optionID != "" && optionID == freeID) {
+		if strings.EqualFold(optionValue, freeOptionLabel) || (optionValue != "" && optionValue == freeID) {
 			if failure := freeOfferFailure(project); failure != nil {
 				return writeEnvironmentFailure(cmd, o.flagFormat, *failure, false)
 			}
-			optionID = freeID
+			optionValue = freeID
 		}
 	}
-	option, name, err := chooseEnvironmentCreation(project, optionID, o.flagName, o.flagYes, tui.IsInteractiveMode())
+	option, name, err := chooseEnvironmentCreation(project, target.Name, optionValue, o.flagName, o.flagYes, tui.IsInteractiveMode())
 	if err != nil {
-		return reportCreationError(cmd, o.flagFormat, id, err)
+		return reportCreationError(cmd, o.flagFormat, target, err)
 	}
 	if err := cmd.Context().Err(); err != nil {
 		return err
@@ -144,19 +169,27 @@ func (o *createEnvironmentOpts) Run(cmd *cobra.Command) error {
 
 	ctx, cancel := context.WithTimeout(cmd.Context(), 90*time.Second)
 	defer cancel()
-	receipt, err := client.CreateProjectEnvironment(ctx, id, portalapi.CreateProjectEnvironmentJSONRequestBody{Name: name, OptionId: option.OptionID})
+	receipt, err := client.CreateProjectEnvironment(ctx, target.UUID, portalapi.CreateProjectEnvironmentJSONRequestBody{Name: name, OptionId: option.OptionID})
 	if errors.Is(err, portalapi.ErrEnvironmentCreationUncertain) {
-		return reconcileEnvironmentCreation(cmd, o.flagFormat, client, id, name, err)
+		return reconcileEnvironmentCreation(cmd, o.flagFormat, client, target, name, err)
 	}
 	if err != nil {
-		if option.Family == "free" {
-			if failure := freeClaimRefusal(err, id); failure != nil {
+		if option.Family == freeOptionLabel {
+			if failure := freeClaimRefusal(err, target.UUID); failure != nil {
 				return writeEnvironmentFailure(cmd, o.flagFormat, *failure, false)
 			}
 		}
-		return reportCreationError(cmd, o.flagFormat, id, err)
+		return reportCreationError(cmd, o.flagFormat, target, err)
 	}
-	return writeCreationReceipt(cmd, o.flagFormat, id, receipt)
+	return writeCreationReceipt(cmd, o.flagFormat, target, receipt)
+}
+
+// A creationTarget names the project for each audience: the UUID for
+// requests, the ID for commands and the display name for people.
+type creationTarget struct{ UUID, ID, Name string }
+
+func (t creationTarget) listCommand(flags string) string {
+	return strings.TrimSpace("metaplay get env "+flags) + " --project-id " + t.ID
 }
 
 type environmentReceipt struct {
@@ -170,9 +203,9 @@ type environmentReceipt struct {
 	SyncCommand     string `json:"syncCommand"`
 }
 
-func writeCreationReceipt(cmd *cobra.Command, format, id string, receipt *portalapi.CreateProjectEnvironmentResponse) error {
+func writeCreationReceipt(cmd *cobra.Command, format string, target creationTarget, receipt *portalapi.CreateProjectEnvironmentResponse) error {
 	out := environmentReceipt{
-		ProjectUUID: id, EnvironmentUUID: receipt.EnvironmentUuid.String(), EnvironmentID: receipt.EnvironmentId,
+		ProjectUUID: target.UUID, EnvironmentUUID: receipt.EnvironmentUuid.String(), EnvironmentID: receipt.EnvironmentId,
 		Name: receipt.Name, Status: string(receipt.Status), PortalURL: receipt.PortalUrl,
 		InspectCommand: "metaplay get env " + receipt.EnvironmentUuid.String(),
 		SyncCommand:    "metaplay update project-environments",
@@ -180,40 +213,54 @@ func writeCreationReceipt(cmd *cobra.Command, format, id string, receipt *portal
 	if format == "json" {
 		return writeEnvironmentJSON(cmd.OutOrStdout(), out)
 	}
-	_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s for %s (%s)\nProject UUID: %s\nEnvironment UUID: %s\n%s\nCheck progress with %s\nOnce ready, run %s in the project checkout.\n",
-		styles.RenderSuccess("Creation accepted"), out.Name, out.EnvironmentID, id, out.EnvironmentUUID, out.PortalURL, styles.RenderPrompt(out.InspectCommand), styles.RenderPrompt(out.SyncCommand))
+	var b strings.Builder
+	fmt.Fprintln(&b)
+	fmt.Fprintln(&b, styles.RenderSuccess("✓ Environment provisioning started"))
+	fmt.Fprintln(&b, "  This can take 10–15 minutes.")
+	fmt.Fprintln(&b)
+	writeEnvironmentFields(&b, [][2]string{
+		{"Name", out.Name}, {"ID", out.EnvironmentID}, {"UUID", out.EnvironmentUUID},
+		{"Project", nameWithID(target.Name, target.ID)}, {"Portal", out.PortalURL},
+	})
+	writeEnvironmentSection(&b, "Next steps")
+	fmt.Fprintln(&b, "  Check progress with", styles.RenderPrompt(inspectEnvironmentCommand(out.EnvironmentID, target.ID, out.EnvironmentUUID)))
+	fmt.Fprintln(&b, "  Once it is ready, run", styles.RenderPrompt(out.SyncCommand), "in the project directory.")
+	fmt.Fprintln(&b)
+	_, err := io.WriteString(cmd.OutOrStdout(), b.String())
 	return err
 }
 
 // A matching name is a lead for inspection. Only the original receipt can
 // attribute an environment to this request.
-func reconcileEnvironmentCreation(cmd *cobra.Command, format string, client *portalapi.Client, id, name string, cause error) error {
-	// Interrupting the local request cannot cancel work already accepted by the Portal.
+func reconcileEnvironmentCreation(cmd *cobra.Command, format string, client *portalapi.Client, target creationTarget, name string, cause error) error {
+	// Interrupting the local request cannot cancel work already accepted by the portal.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(cmd.Context()), 15*time.Second)
 	defer cancel()
-	status, err := client.ReconcileProjectEnvironmentStatus(ctx, id)
+	status, err := client.ReconcileProjectEnvironmentStatus(ctx, target.UUID)
 	candidates := []string{}
+	var labels []string
 	reconciled := err == nil
 	if reconciled {
 		for _, env := range status.Environments {
 			if environmentNameMatches(name, env.Name) {
 				candidates = append(candidates, env.EnvironmentUuid.String())
+				labels = append(labels, "Possible match: "+nameWithID(env.Name, env.EnvironmentId))
 			}
 		}
 	}
-	failure := environmentFailure{Code: "CREATION_UNCERTAIN", Message: "The Portal did not confirm creation. A matching name cannot prove which request created an environment.",
-		Details:  &environmentFailureDetails{ProjectUUID: id, Reconciled: &reconciled, Candidates: &candidates},
-		NextStep: "Do not resubmit. Check metaplay get env --project-uuid " + id + " and confirm the outcome in the Portal."}
+	failure := environmentFailure{Code: "CREATION_UNCERTAIN", Message: "The portal did not confirm that provisioning started. The environment may or may not exist.",
+		Details:  &environmentFailureDetails{ProjectUUID: target.UUID, Reconciled: &reconciled, Candidates: &candidates},
+		NextStep: "Do not run the command again yet: it could create a second environment. First check '" + target.listCommand("") + "' or the portal.", labels: labels}
 	if api, ok := errors.AsType[*portalapi.CLIAPIError](cause); ok {
 		if api.SupportUrl != nil {
 			failure.SupportURL = safeEnvironmentSupportURL(*api.SupportUrl)
 		}
 		if api.Code == "FREE_PROVISIONING_UNCERTAIN" {
-			failure.NextStep = "Quota remains occupied. " + failure.NextStep
+			failure.NextStep = "Your free quota stays in use until this is resolved. " + failure.NextStep
 		}
 	}
 	if !reconciled {
-		failure.Message = "Creation is unconfirmed and the follow-up project check failed."
+		failure.Message = "The portal did not confirm that provisioning started, and the project could not be read to check."
 	}
 	result := writeEnvironmentFailure(cmd, format, failure, false)
 	if cmd.Context().Err() != nil && format != "json" {
@@ -223,14 +270,28 @@ func reconcileEnvironmentCreation(cmd *cobra.Command, format string, client *por
 	return result
 }
 
-func reportCreationError(cmd *cobra.Command, format, id string, err error) error {
+func reportCreationError(cmd *cobra.Command, format string, target creationTarget, err error) error {
+	// An interrupt in a dialog is not a failed creation. Let the caller end as interrupted.
+	if errors.Is(err, context.Canceled) {
+		return err
+	}
 	if clierrors.IsUsageError(err) {
 		return reportEnvironmentError(cmd, format, err)
 	}
-	refresh := "Run metaplay get env --available --project-uuid " + id + " and choose an available option."
-	failure := environmentFailure{Code: "CREATION_FAILED", Message: "Could not create the environment.", NextStep: refresh, Details: &environmentFailureDetails{ProjectUUID: id}}
+	failure := environmentFailure{
+		Code: "CREATION_FAILED", Message: "Could not create the environment.",
+		NextStep: "List the options with '" + target.listCommand("--available") + "'.",
+		Details:  &environmentFailureDetails{ProjectUUID: target.UUID},
+	}
 	if selection, ok := errors.AsType[*environmentSelectionError](err); ok {
-		failure.Code, failure.Message = selection.Code, selection.Message
+		// Declining a prompt is not a failure, as elsewhere in the CLI.
+		if selection.Code == "CANCELLED" && format != "json" {
+			_, err := fmt.Fprintln(cmd.ErrOrStderr(), "\n"+styles.RenderMuted("Canceled. No environment was created."))
+			return err
+		}
+		failure.Code, failure.Message, failure.labels = selection.Code, selection.Message, selection.Labels
+		failure.Details.Choices = selection.Choices
+		failure.NextStep = cmp.Or(selection.NextStep, failure.NextStep)
 	} else if api, ok := errors.AsType[*portalapi.CLIAPIError](err); ok {
 		failure.Code = api.Code
 		failure.Details.Status = api.HTTPError.StatusCode
@@ -242,25 +303,36 @@ func reportCreationError(cmd *cobra.Command, format, id string, err error) error
 	case "CREATION_OPTION_UNAVAILABLE":
 		failure.Code = "OPTION_UNAVAILABLE"
 		failure.Message = "The selected option is no longer available."
-	case "ENVIRONMENT_NAME_TAKEN", "NAME_CONFLICT":
+	case "ENVIRONMENT_NAME_TAKEN":
+		// The local check names the existing environment. The portal's refusal does not.
 		failure.Code = "NAME_CONFLICT"
 		failure.Message = "An environment with the same or an equivalent name already exists."
-		failure.NextStep = "Check metaplay get env --project-uuid " + id + " and choose another name."
-	case "INVALID_NAME", "INVALID_REQUEST":
-		failure.NextStep = "Check the name and option ID with metaplay create env --help."
+		fallthrough
+	case "NAME_CONFLICT":
+		failure.NextStep = "List the names in use with '" + target.listCommand("") + "' and choose another."
+	case "INVALID_NAME":
+		failure.Message = invalidEnvironmentNameMessage
+		failure.NextStep = "Choose another name."
+	case "INVALID_REQUEST":
+		failure.Message = "The portal rejected the request as invalid."
+		failure.NextStep = "Run 'metaplay create env --help' for usage details."
 	case "PROJECT_ADMIN_REQUIRED", "FORBIDDEN":
-		failure.NextStep = "Ask a project administrator for permission to create environments."
+		failure.Message = "Your account cannot create environments in this project."
+		failure.NextStep = "Ask a project administrator for access."
 	case "PROJECT_NOT_FOUND":
-		failure.NextStep = "Check project access with metaplay get projects."
+		failure.Message = "The project was not found, or your account cannot access it."
+		failure.NextStep = "Check your projects with 'metaplay get projects'."
 	case "UNAUTHORIZED":
-		failure.NextStep = "Run metaplay auth login."
+		failure.Message = "Login required."
+		failure.NextStep = "Run 'metaplay auth login' and try again."
 	case "AGREEMENT_REQUIRED":
-		failure.NextStep = "Review the required agreements in the Portal."
+		failure.Message = "Required agreements have not been accepted."
+		failure.NextStep = "Review and accept them in the portal, then try again."
 	case "CANCELLED":
-		failure.NextStep = "No creation request was sent."
+		failure.NextStep = "No environment was created."
 	case "PROVISIONING_UNAVAILABLE":
-		failure.Message = "Provisioning is temporarily unavailable."
-		failure.NextStep = "Check the project in the Portal and try again later."
+		failure.Message = "Environments cannot be provisioned right now."
+		failure.NextStep = "Check the project in the portal and try again later."
 	}
 	return writeEnvironmentFailure(cmd, format, failure, false)
 }

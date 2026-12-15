@@ -128,7 +128,7 @@ func executeEnvironmentCommand(t *testing.T, portalURL, args string, exit int, s
 		t.Errorf("missing portal diagnostic: %s", stderr.String())
 	}
 	if strings.Contains(args, "--format=json") {
-		for _, prompt := range []string{"[y/N]", "Enter to cancel", "Choose a number"} {
+		for _, prompt := range []string{"[y/N]", "Enter to cancel", "Select Environment Option"} {
 			if strings.Contains(stderr.String(), prompt) {
 				t.Errorf("unexpected prompt: %s", stderr.String())
 			}

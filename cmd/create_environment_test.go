@@ -23,7 +23,7 @@ const (
 	newEnv       = "33333333-3333-4333-8333-333333333333"
 	acceptedEnv  = `{"status":"accepted","environmentUuid":"` + newEnv + `","environmentId":"blue-game-qa","name":"QA","portalUrl":"https://example.com/qa"}`
 	projectList  = `{"organizations":[{"name":"Games","role":"admin","projects":[{"projectId":"blue-game","projectUuid":"` + liveProject + `","name":"Blue","tier":"pre-launch"}]}]}`
-	createFlags  = " --option-id small-option --name QA --yes"
+	createFlags  = " --option small-option --name QA --yes"
 	createByUUID = "env --project-uuid " + liveProject
 )
 
@@ -138,14 +138,14 @@ func TestCreateEnvironmentAccepted(t *testing.T) {
 func TestCreateEnvironmentUsage(t *testing.T) {
 	for _, args := range []string{
 		"env" + createFlags,
-		createByUUID + " --option-id small-option --name QA",
-		createByUUID + " --option-id small-option --yes",
-		createByUUID + " --option-id small-option --name --help --yes",
-		createByUUID + " --option-id small-option --name -h --yes",
+		createByUUID + " --option small-option --name QA",
+		createByUUID + " --option small-option --yes",
+		createByUUID + " --option small-option --name --help --yes",
+		createByUUID + " --option small-option --name -h --yes",
 		createByUUID + " --name QA --yes",
 		createByUUID + createFlags + " extra",
 		createByUUID + createFlags + " --unknown",
-		createByUUID + createFlags + " --option-id other",
+		createByUUID + createFlags + " --option other",
 	} {
 		t.Run(args, func(t *testing.T) {
 			checkCreateFailure(t, runCreateEnvironment(t, args, 2), "INVALID_ARGUMENT")

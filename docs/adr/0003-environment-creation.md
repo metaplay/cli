@@ -4,16 +4,28 @@
 
 The project overview can contain several options with identical family
 and size. Another member can consume capacity between listing and
-confirmation. A connection can also drop after the Portal starts work
+confirmation. A connection can also drop after the portal starts work
 and before the CLI receives the receipt.
 
 ## Decision
 
 Read the live project and ask the user to confirm the project, option
-and name. Use the option ID exactly as advertised. In unattended use,
-require an explicit project, option, display name and `--yes`. A stale
-option sends the user back to `get env --available`. Choosing a replacement
-by family and size could consume capacity the user never selected.
+and name. Outside a terminal, require an explicit project, option, display
+name and `--yes`.
+
+People name an option by its label, family and size joined as in
+`development-small`. A 43-character identifier is hard to read, compare and
+type. Resolve the label against the live project when submitting. A label
+that no available option carries sends the user back to
+`get env --available`. Never pick a different family or size in its place:
+that could consume capacity the user never selected. A label shared by
+several options is refused, and the error lists their exact option IDs,
+which `--option` also accepts. In a terminal, choose from the same list
+dialog that selects the organization and the project. Options never get
+positional numbers, which would shift whenever availability changes.
+
+A declined prompt ends the command without an error, as other confirmations
+in the CLI do. No request has been sent at that point.
 
 Send one creation request. A valid acceptance receipt identifies the
 environment by UUID and human ID. Return immediately with the inspection
@@ -37,18 +49,22 @@ verification before another attempt. The command exits with a runtime
 error for an uncertain outcome. A user interrupt retains the CLI's
 interrupt exit code.
 
-## Service-advertised Free options
+## Service-advertised free options
 
-The live project overview also determines whether to offer Free capacity.
-Visibility can change between listing and submission. A hidden shortcut
-selects the exact advertised ID and grants no access of its own. If the
-offer disappears or the Portal refuses it, stop. Substituting another
+The live project overview also determines whether to offer free capacity.
+Visibility can change between listing and submission. Free is one more
+option, labeled `free`, and needs no flag of its own. The label resolves to
+the exact advertised ID and grants no access. Help does not mention it, so
+nothing announces free before the portal offers it. If the offer is absent,
+disappears or the portal refuses it, stop. Substituting another
 option could consume a different entitlement without consent.
 
 A personal limit applies across organizations. Report the service's usage
 count independently of the visible occupants. Permissions can hide rows,
-and sleep or pending teardown can still occupy a slot. Show inspection
-commands for visible environments and leave removal to a separate decision.
+and sleep or pending deletion can still occupy a slot. State the limit once,
+name each visible environment with its state, and say when others are in
+projects the caller cannot access. JSON also carries an inspection command
+for each visible environment. Leave removal to a separate decision.
 Shared capacity can run out while the caller still has personal quota.
 In that case explain availability and offer waitlist guidance only when
 the service reports eligibility.
