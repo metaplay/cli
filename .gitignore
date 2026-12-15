@@ -34,5 +34,8 @@ dist/
 .claude/settings.local.json
 .claude/worktrees/
 
+# Git worktrees for in-progress changes
+.worktrees/
+
 # Python
 __pycache__/

@@ -2,6 +2,22 @@
 
 Guidelines for AI coding agents working in this Go CLI repository.
 
+## Workflow
+
+- Keep the main checkout on `main`. Do not make changes or switch branches there.
+- Keep the main checkout current: run `git pull` in it before creating a worktree.
+- Make every change in its own worktree under `.worktrees/<name-of-change>`:
+  ```bash
+  git worktree add .worktrees/<name-of-change> -b <branch-name> main
+  ```
+- Land all work as a pull request against `main`. Never push directly to `main`.
+- On every new PR, run the tests (`make test`), `/simplify` and `/code-review`, and address their findings before requesting review.
+- After the PR merges, pull `main` and delete the worktree and local branch:
+  ```bash
+  git worktree remove .worktrees/<name-of-change>
+  git branch -D <branch-name>
+  ```
+
 ## Build, Test, and Lint Commands
 
 ```bash
@@ -11,15 +27,12 @@ make                    # Build CLI (outputs to dist/metaplay[.exe])
 # Test
 make test               # Run all unit tests
 go test -run TestName ./pkg/metaproj    # Run single test by name
-go test -run TestValidateProjectID ./pkg/metaproj  # Example: specific test
-go test -v ./pkg/metaproj/...           # Verbose output for a package
 
 # Before committing (CI enforces this)
 go mod tidy             # Required - CI fails if this causes changes
 
 # Development - run without building
 go run . -p ../MyProject debug shell
-go run . --help
 ```
 
 ## Project Architecture
@@ -37,19 +50,12 @@ This is a Go CLI for managing Metaplay projects and cloud environments.
   - `metaproj/` - Project config (`metaplay-project.yaml`)
   - `portalapi/` - Metaplay Portal API client
   - `helmutil/` - Helm chart utilities
+  - `kubeutil/` - Kubernetes utilities (debug containers, file copy, pod management)
   - `styles/` - Terminal output styling
+  - `testutil/` - Test utilities (background server, containers)
 - **`internal/`** - Internal packages:
   - `tui/` - Terminal UI (dialogs, task runners)
   - `version/` - Version management
-
-### Command Pattern
-Commands implement the `CommandOptions` interface:
-```go
-type CommandOptions interface {
-    Prepare(cmd *cobra.Command, args []string) error
-    Run(cmd *cobra.Command) error
-}
-```
 
 ## Code Style Guidelines
 
@@ -61,89 +67,75 @@ Every `.go` file must start with the copyright header:
  */
 ```
 
-### Import Organization
-Imports are grouped in this order, separated by blank lines:
-1. Standard library
-2. External dependencies
-3. Internal packages (`github.com/metaplay/cli/...`)
-
-```go
-import (
-    "fmt"
-    "os"
-    "strings"
-
-    "github.com/spf13/cobra"
-    "github.com/rs/zerolog/log"
-
-    "github.com/metaplay/cli/internal/tui"
-    "github.com/metaplay/cli/pkg/styles"
-)
-```
-
 ### Naming Conventions
-- **Types**: PascalCase (`MetaplayProject`, `TaskRunner`)
-- **Exported functions/methods**: PascalCase (`LoadProjectConfigFile`)
-- **Unexported functions/methods**: camelCase (`validateProjectDir`)
-- **Constants**: PascalCase for exported, camelCase for unexported
 - **Command option structs**: `<action><resource>Opts` (e.g., `deployGameServerOpts`)
 - **Flag variables**: `flag<Name>` prefix (e.g., `flagVerbose`, `flagHelmChartVersion`)
 - **Argument variables**: `arg<Name>` prefix (e.g., `argEnvironment`)
 
 ### Error Handling
-- Return errors with context using `fmt.Errorf`:
+
+Use `clierrors` (`internal/errors`) for all user-facing errors. **Never** use `log.Error()` + `os.Exit()` — return errors instead and let `runCommand()` in `cmd/root.go` handle display and exit codes.
+
 ```go
-return fmt.Errorf("failed to read file: %w", err)
+import clierrors "github.com/metaplay/cli/internal/errors"
+
+// Runtime errors (exit code 1) — something failed during execution
+return clierrors.New("Docker is not responding")
+return clierrors.Wrap(err, "Failed to build image")
+return clierrors.Newf("Project '%s' not found", name)
+
+// Usage errors (exit code 2) — bad arguments/flags, shows usage help
+return clierrors.NewUsageError("Missing required argument: ENVIRONMENT")
+return clierrors.WrapUsageError(err, "Invalid --since-time format")
+
+// Add actionable suggestions and context
+return clierrors.New("No game server pods found").
+    WithSuggestion("Deploy a game server first with 'metaplay deploy server'").
+    WithDetails("Checked namespace: " + ns)
+
+// Wrap with cause (shown dimmed in output)
+return clierrors.Wrap(err, "Failed to connect to Docker").
+    WithSuggestion("Make sure Docker Desktop is running")
 ```
+
+**Rules:**
+- `Prepare()` errors are typically usage errors (`NewUsageError`/`NewUsageErrorf`)
+- `Run()` errors are typically runtime errors (`New`/`Wrap`/`Newf`)
+- Always include a `WithSuggestion()` when the user can take a specific action to fix the issue
+- Use `WithDetails()` for extra context (valid values, available options, etc.)
+- Keep messages concise and capitalize the first word
+- Internal (non-user-facing) errors may use `fmt.Errorf("...: %w", err)`
 - Use `log.Panic().Msgf()` only for programming errors (unreachable states)
-- Use `log.Error().Msgf()` for user-facing errors, then return/exit
-- Check errors immediately after function calls
 
-### Logging
-Use zerolog (`github.com/rs/zerolog/log`):
-```go
-log.Debug().Msgf("Processing %s", filename)
-log.Info().Msgf("Deployment complete")
-log.Warn().Msgf("Config not found, using defaults")
-log.Error().Msgf("Failed to connect: %v", err)
-```
+### Error Wrapping
 
-### Struct Tags
-Use YAML tags for config structs:
-```go
-type Config struct {
-    ProjectID string `yaml:"projectId"`
-    SdkRootDir string `yaml:"sdkRootDir"`
-}
-```
+Wrap causes with `%w`, never `%v` or `%s`, so `errors.Is`/`errors.AsType` can see
+through them. CI enforces this via `errorlint`. A handful of sites deliberately
+flatten the cause and carry a `//nolint:errorlint` explaining why — read
+`internal/version/update.go` first, where flattening is load-bearing and a test pins it.
 
-### Comments
-- Use `// Comment` for single-line comments
-- Use `/* ... */` block style only for file headers
-- Document exported functions with a comment starting with the function name
-- Use `// \todo` for TODO items (backslash style)
+`errorlint` only checks `fmt.Errorf`. It cannot see the format strings of
+`clierrors.Newf`/`Wrapf`/`NewUsageErrorf`, so a `%v` on an error there passes CI
+silently. Those need the same care by hand.
 
-### Testing
-- Test files: `*_test.go` in the same package
-- Test function names: `Test<FunctionName>` or `Test<FunctionName>_<Scenario>`
-- Use table-driven tests for multiple cases:
-```go
-func TestValidateProjectID(t *testing.T) {
-    tests := []struct {
-        input   string
-        isValid bool
-    }{
-        {"valid-project", true},
-        {"", false},
-    }
-    for _, test := range tests {
-        t.Run(test.input, func(t *testing.T) {
-            result := ValidateProjectID(test.input)
-            // assertions
-        })
-    }
-}
-```
+Review `golangci-lint run --fix` output hunk by hunk; never take it on trust. Its
+errorlint fixer has dropped a condition while rewriting a type assertion, loosened tests
+from "this exact error" to "somewhere in the chain", and broken a documented `%v`
+contract.
+
+When adding a `%w`, check whether the wrapped error can be a `*CLIError`. If it can,
+`displayError` starts printing that error's message instead of the outer one, and
+usage help stops being shown.
+
+### Interactive Mode
+The CLI auto-detects CI environments and disables interactive mode when:
+- No terminal is available
+- `--verbose` flag is set
+- CI environment variables are present (`CI`, `GITHUB_ACTIONS`, etc.)
+
+### Logging and TODOs
+- Use zerolog (`github.com/rs/zerolog/log`) for logging.
+- Write TODO comments as `// \todo` (backslash style).
 
 ### Terminal Output Styling
 Use the `pkg/styles` package for consistent output:
@@ -156,43 +148,8 @@ styles.RenderMuted("optional info")      // Gray
 styles.RenderPrompt("metaplay deploy")   // Orange, bold (commands)
 ```
 
-### Command Structure
-Commands follow this pattern in `cmd/`:
-```go
-func init() {
-    o := myCommandOpts{}
-
-    cmd := &cobra.Command{
-        Use:   "mycommand ARGS",
-        Short: "Brief description",
-        Long:  renderLong(&o, `Detailed description...`),
-        Run:   runCommand(&o),
-    }
-
-    parentCmd.AddCommand(cmd)
-    cmd.Flags().StringVar(&o.flagName, "flag-name", "", "Description")
-}
-
-func (o *myCommandOpts) Prepare(cmd *cobra.Command, args []string) error {
-    // Validate inputs, resolve paths
-    return nil
-}
-
-func (o *myCommandOpts) Run(cmd *cobra.Command) error {
-    // Execute command logic
-    return nil
-}
-```
-
-### Global Flags
-- `-p, --project` - Path to project directory
-- `-v, --verbose` - Enable verbose logging
-- `--color yes|no|auto` - Color output control
-
-### Key Dependencies
-- `github.com/spf13/cobra` - CLI framework
-- `github.com/rs/zerolog` - Structured logging
-- `github.com/charmbracelet/bubbletea` - Interactive TUI
-- `github.com/charmbracelet/lipgloss` - Terminal styling
-- `helm.sh/helm/v4` - Kubernetes Helm operations
-- `k8s.io/client-go` - Kubernetes client
+### Commands
+Commands live in `cmd/` and implement `CommandOptions`: `Prepare()` validates arguments and flags, `Run()` does the work. Embed `UsePositionalArgs` for positional arguments. Copy the structure of these examples:
+- `cmd/secrets_delete.go` - minimal command with required positional arguments
+- `cmd/database_snapshot_list.go` - optional argument, flags, usage-error validation, `--format=json`
+- `cmd/database_snapshot_delete.go` - destructive command with interactive picker, confirmation dialog and `--yes` for non-interactive mode
