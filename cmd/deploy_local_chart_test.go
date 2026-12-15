@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	clierrors "github.com/metaplay/cli/internal/errors"
 )
 
@@ -42,7 +44,7 @@ func TestDeploy_PrepareTakesOnlyTheCommandsOwnLocalChart(t *testing.T) {
 			name: "deploy server",
 			prepare: func(localChartPath string) error {
 				o := deployGameServerOpts{flagHelmChartLocalPath: localChartPath}
-				return o.Prepare(nil, nil)
+				return o.Prepare(&cobra.Command{}, nil)
 			},
 			ownChart:   gameServerChart,
 			otherChart: loadTestChart,
