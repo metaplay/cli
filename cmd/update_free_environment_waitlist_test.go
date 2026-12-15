@@ -93,7 +93,7 @@ func TestUpdateFreeEnvironmentWaitlist(t *testing.T) {
 		{"verbose checkout", "--join -p " + dir + " --format=json --verbose", "PUT", waitlistJoined, "2026-03-01T10:00:00Z"},
 		{"checkout", "--join -p " + dir, "PUT", waitlistJoined, "No environment was created"},
 		{"leave", "--leave --format=json", "DELETE", waitlistAbsent, `"signedUpAt": null`},
-		{"leave text", "--leave", "DELETE", waitlistAbsent, "You left"},
+		{"leave text", "--leave", "DELETE", waitlistAbsent, "You are no longer on"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := runWaitlist(t, tc.args, tc.method, 200, tc.body, 0)
@@ -122,11 +122,11 @@ func TestWaitlistFailure(t *testing.T) {
 		code, hint string
 	}{
 		{409, "ACCOUNT_CONFLICT", "contact support"},
-		{409, "FREE_CAPACITY_AVAILABLE", "retry creation"},
+		{409, "FREE_CAPACITY_AVAILABLE", "create env --option free"},
 		{409, "FREE_AVAILABILITY_CHANGED", "get env --available"},
-		{409, "CREATION_OPTION_UNAVAILABLE", "unavailable for this project"},
-		{409, "FREE_USER_QUOTA", "personal Free environment quota"},
-		{403, "FREE_ORGANIZATION_ROLE_REQUIRED", "organization administrator"},
+		{409, "CREATION_OPTION_UNAVAILABLE", "not open for this project"},
+		{409, "FREE_USER_QUOTA", "at your limit of free environments"},
+		{403, "FREE_ORGANIZATION_ROLE_REQUIRED", "organization owner or administrator"},
 		{503, "FREE_TEMPORARILY_UNAVAILABLE", "Try again later"},
 		{503, "SERVICE_UNAVAILABLE", "Try again later"},
 	} {
@@ -141,7 +141,8 @@ func TestWaitlistFailure(t *testing.T) {
 		})
 	}
 	raw := runWaitlist(t, "--leave --format=json", "DELETE", 502, "private-value", 1)
-	if !strings.Contains(raw, "Check your membership") {
+	// Each action names itself in its failure, and points to the status check.
+	if !strings.Contains(raw, "Could not leave the free environment waitlist.") || !strings.Contains(raw, "'metaplay update free-env-waitlist'") {
 		t.Error(raw)
 	}
 }

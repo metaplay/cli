@@ -62,7 +62,7 @@ func TestFreeWaitlistTerminal(t *testing.T) {
 	if err := cli.Wait(); err == nil || cli.ProcessState.ExitCode() != 1 || calls.Load() != 4 {
 		t.Fatalf("%v, %d calls: %s", err, calls.Load(), data)
 	}
-	for _, part := range []string{"[y/N]", "joined the waitlist", "No environment was created", "--leave"} {
+	for _, part := range []string{"[y/N] ", "You joined the free environment waitlist.", "No environment was created", "--leave"} {
 		if !strings.Contains(string(data), part) {
 			t.Fatalf("missing %q in %s", part, data)
 		}

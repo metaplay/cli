@@ -43,7 +43,7 @@ func (c *Client) JoinFreeEnvironmentWaitlist(ctx context.Context, projectUUID st
 		return nil, err
 	}
 	if signedUpAt == nil {
-		return nil, errors.New("missing waitlist signup confirmation from Portal")
+		return nil, errors.New("missing waitlist signup confirmation from portal")
 	}
 	return &JoinFreeEnvironmentWaitlistResponse{SignedUpAt: *signedUpAt}, nil
 }
@@ -55,7 +55,7 @@ func (c *Client) LeaveFreeEnvironmentWaitlist(ctx context.Context) (*LeaveFreeEn
 		return nil, err
 	}
 	if signedUpAt != nil {
-		return nil, errors.New("waitlist signup still present in Portal")
+		return nil, errors.New("waitlist signup still present in portal")
 	}
 	return &LeaveFreeEnvironmentWaitlistResponse{}, nil
 }
@@ -64,7 +64,7 @@ func (c *Client) freeEnvironmentWaitlist(ctx context.Context, method string, pay
 	endpoint := c.httpClient.BaseURL + freeEnvironmentWaitlistPath
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, payload)
 	if err != nil {
-		return nil, errors.New("invalid Portal endpoint")
+		return nil, errors.New("invalid portal endpoint")
 	}
 	req.GetBody = nil
 	status, body, err := c.environmentRequestOnce(req)
@@ -82,7 +82,7 @@ func (c *Client) freeEnvironmentWaitlist(ctx context.Context, method string, pay
 	duplicates, err := kjson.UnmarshalStrict(body, &wire, kjson.DisallowDuplicateFields)
 	if err != nil || len(duplicates) != 0 || !utf8.Valid(body) || json.Unmarshal(wire.SignedUpAt, &signedUpAt) != nil ||
 		(signedUpAt != nil && strings.TrimSpace(*signedUpAt) == "") {
-		return nil, errors.New("invalid waitlist response from Portal")
+		return nil, errors.New("invalid waitlist response from portal")
 	}
 	return signedUpAt, nil
 }

@@ -31,10 +31,8 @@ func freeCreationFailure(code string, quota *environmentQuotaOutput, eligible bo
 	case "FREE_SHARED_CAPACITY":
 		failure.Message = "All shared free capacity is in use."
 		failure.NextStep = "Check availability again later."
-		if eligible {
-			failure.Details.WaitlistEligible = true
-			failure.NextStep = "Join the waitlist in the portal, or check availability again later."
-		}
+		// setWaitlistGuidance adds the command to join once the project is known.
+		failure.Details.WaitlistEligible = eligible
 	case "FREE_VERIFICATION_REQUIRED":
 		failure.Message = "A free environment needs a verified email address."
 		failure.NextStep = "Verify your email at " + strings.TrimRight(common.PortalBaseURL, "/") + "/user, or sign in to another account with 'metaplay auth login'."
@@ -123,6 +121,6 @@ func addFreeChoice(out *availableEnvironmentsOutput, status *portalapi.GetProjec
 
 func setWaitlistGuidance(failure *environmentFailure) {
 	if failure.Details.WaitlistEligible {
-		failure.NextStep = "Check membership with " + waitlistCommand + " or join with " + waitlistCommand + " --join --project-uuid " + failure.Details.ProjectUUID + "."
+		failure.NextStep = "Join the waitlist with '" + waitlistCommand + " --join --project-uuid " + failure.Details.ProjectUUID + "', or check availability again later."
 	}
 }

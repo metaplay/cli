@@ -37,19 +37,20 @@ func offerFreeWaitlist(ctx context.Context, client *portalapi.Client, failure en
 	membership, err := client.GetFreeEnvironmentWaitlist(checkCtx)
 	cancel()
 	if err != nil {
-		lookup := waitlistFailure(err)
+		lookup := waitlistFailure(err, "status")
 		failure.NextStep = lookup.Message + " " + lookup.NextStep
 		if lookup.SupportURL != "" {
 			failure.SupportURL = lookup.SupportURL
 		}
 		return failure
 	}
-	leave := " To leave, run " + waitlistCommand + " --leave."
+	leave := " To leave it, run '" + waitlistCommand + " --leave'."
 	if membership.SignedUpAt != nil {
-		failure.NextStep = "You are already on the waitlist." + leave
+		failure.NextStep = "You are already on the free environment waitlist." + leave
 		return failure
 	}
-	if _, err := fmt.Fprintln(out, styles.RenderPrompt("Shared capacity is full. Join the Free environment waitlist? [y/N]")); err != nil {
+	// The answer follows the question on the same line, as in the other prompts.
+	if _, err := fmt.Fprint(out, "\n"+styles.RenderPrompt("All shared free capacity is in use. Join the waitlist for a free environment? [y/N]")+" "); err != nil {
 		return failure
 	}
 	if !confirmFreeWaitlist(ctx, in) {
@@ -58,14 +59,16 @@ func offerFreeWaitlist(ctx context.Context, client *portalapi.Client, failure en
 	joinCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if _, err := client.JoinFreeEnvironmentWaitlist(joinCtx, failure.Details.ProjectUUID); err != nil {
-		signup := waitlistFailure(err)
+		signup := waitlistFailure(err, "join")
 		failure.NextStep = signup.Message + " " + signup.NextStep
 		if signup.SupportURL != "" {
 			failure.SupportURL = signup.SupportURL
 		}
 		return failure
 	}
-	failure.NextStep = "You joined the waitlist. No environment was created." + leave
+	// Say so right away. The error that follows is about the environment, which was not created.
+	_, _ = fmt.Fprintln(out, "\n"+styles.RenderSuccess("You joined the free environment waitlist."))
+	failure.NextStep = "You joined the free environment waitlist. No environment was created." + leave
 	return failure
 }
 
