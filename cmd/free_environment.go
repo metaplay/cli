@@ -52,6 +52,11 @@ func freeCreationFailure(code string, quota *environmentQuotaOutput, eligible bo
 		failure.Message = "The free option is not available."
 		failure.NextStep = "List the project's options with 'metaplay get env --available'."
 	}
+	// Another blocker comes first, but a reached limit would stop creation
+	// next. Show it now so that fixing the first is not a surprise.
+	if code != "FREE_USER_QUOTA" && code != "FREE_PROVISIONING_REFUSED" && quota != nil && quota.Limit > 0 && quota.Used >= quota.Limit {
+		failure.labels = append([]string{quota.alsoUsed()}, quota.counted()...)
+	}
 	return failure
 }
 

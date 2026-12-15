@@ -112,8 +112,12 @@ func resolveLiveTarget(ctx context.Context, client *portalapi.Client, projectUUI
 	}
 
 	if projectUUID == "" && projectID == "" {
-		if metaproj.ValidateEnvironmentID(portalapi.HostingTypeSelfHosted, target) == nil {
-			matches, err := client.FetchEnvironmentsByHumanID(target, "")
+		// Environment IDs are lowercase. Only something shaped like one can be
+		// found without a project.
+		id := strings.ToLower(target)
+		lookedUp := metaproj.ValidateEnvironmentID(portalapi.HostingTypeSelfHosted, id) == nil
+		if lookedUp {
+			matches, err := client.FetchEnvironmentsByHumanID(id, "")
 			if err != nil {
 				return nil, err
 			}
@@ -128,6 +132,9 @@ func resolveLiveTarget(ctx context.Context, client *portalapi.Client, projectUUI
 		if !tui.IsInteractiveMode() {
 			if target == "" {
 				return nil, clierrors.NewUsageError("Specify a project with --project-id, --project-uuid or --project")
+			}
+			if !lookedUp {
+				return nil, clierrors.NewUsageError("Specify a project with --project-id to look up an environment by display name")
 			}
 			return nil, &environmentSelectionError{
 				Code: "environment_not_found", Message: fmt.Sprintf("No environment has the ID %q.", target),

@@ -52,18 +52,22 @@ type environmentOptionPicker func(title string, options []environmentOptionOutpu
 // such as development-small. An exact option ID tells apart two options that
 // share a label.
 func selectEnvironmentOption(choices availableEnvironmentsOutput, value string) (environmentOptionOutput, error) {
+	// A label names what people asked for, so it wins over an option whose
+	// ID happens to spell the same text.
 	var labeled []environmentOptionOutput
 	for _, option := range choices.Options {
-		if option.OptionID == value {
-			return option, nil
-		}
 		if strings.EqualFold(option.Option, strings.TrimSpace(value)) {
 			labeled = append(labeled, option)
 		}
 	}
 	switch len(labeled) {
 	case 0:
-		return environmentOptionOutput{}, &environmentSelectionError{Code: "OPTION_UNAVAILABLE", Message: fmt.Sprintf("No available option matches %q.", value)}
+		for _, option := range choices.Options {
+			if option.OptionID == value {
+				return option, nil
+			}
+		}
+		return environmentOptionOutput{}, unavailableEnvironmentOption(value)
 	case 1:
 		return labeled[0], nil
 	}
@@ -76,6 +80,10 @@ func selectEnvironmentOption(choices availableEnvironmentsOutput, value string) 
 		ambiguous.Labels = append(ambiguous.Labels, option.OptionID)
 	}
 	return environmentOptionOutput{}, ambiguous
+}
+
+func unavailableEnvironmentOption(value string) *environmentSelectionError {
+	return &environmentSelectionError{Code: "OPTION_UNAVAILABLE", Message: fmt.Sprintf("No available option matches %q.", value)}
 }
 
 func readEnvironmentCreation(in io.Reader, out io.Writer, pick environmentOptionPicker, status *portalapi.GetProjectEnvironmentStatusResponse, projectName, optionValue, name string, yes, interactive bool) (environmentOptionOutput, string, error) {

@@ -86,6 +86,9 @@ environments:
 		{name: "detail lacks human project ID", target: first, id: "test-project", response: strings.Replace(a, `"projectId":"test-project",`, "", 1), want: []string{detail, overview}},
 		{name: "unknown target", target: "missing", uuid: project, code: "environment_not_found", want: []string{overview}},
 		{name: "missing selector", code: "usage"},
+		// A display name cannot be looked up without a project. An ID can, in any letter case.
+		{name: "name without a project", target: "QA East", code: "usage"},
+		{name: "no checkout human ID in capitals", target: "SHARED", rows: a, want: []string{lookup, detail}},
 		{name: "bad project UUID", uuid: "broken", code: "usage"},
 		{name: "directory mismatch", path: true, id: "other-project", code: "usage"},
 		// A mismatch that only the portal reply reveals is a runtime failure, with no usage text.

@@ -146,6 +146,10 @@ func (o *createEnvironmentOpts) Run(cmd *cobra.Command) error {
 	target := creationTarget{UUID: project.ProjectUuid.String(), ID: project.ProjectId, Name: live.ProjectName}
 	// The portal decides whether free is offered. Naming it never authorizes a claim.
 	optionValue := o.flagOption
+	// Without an offer, "free" must never fall through to another option.
+	if project.FreeOption == nil && strings.EqualFold(strings.TrimSpace(optionValue), freeOptionLabel) {
+		return reportCreationError(cmd, o.flagFormat, target, unavailableEnvironmentOption(optionValue))
+	}
 	if free := project.FreeOption; free != nil {
 		freeID := environmentValue(free.OptionId)
 		if strings.EqualFold(optionValue, freeOptionLabel) || (optionValue != "" && optionValue == freeID) {
@@ -219,7 +223,7 @@ func writeCreationReceipt(cmd *cobra.Command, format string, target creationTarg
 		{"Project", nameWithID(target.Name, target.ID)}, {"Portal", out.PortalURL},
 	})
 	writeEnvironmentSection(&b, "Next steps")
-	fmt.Fprintln(&b, "  Check progress with", styles.RenderPrompt("metaplay get env "+cmp.Or(out.EnvironmentID, out.EnvironmentUUID)))
+	fmt.Fprintln(&b, "  Check progress with", styles.RenderPrompt(inspectEnvironmentCommand(out.EnvironmentID, target.ID, out.EnvironmentUUID)))
 	fmt.Fprintln(&b, "  Once it is ready, run", styles.RenderPrompt(out.SyncCommand), "in the project directory.")
 	fmt.Fprintln(&b)
 	_, err := io.WriteString(cmd.OutOrStdout(), b.String())
@@ -267,6 +271,10 @@ func reconcileEnvironmentCreation(cmd *cobra.Command, format string, client *por
 }
 
 func reportCreationError(cmd *cobra.Command, format string, target creationTarget, err error) error {
+	// An interrupt in a dialog is not a failed creation. Let the caller end as interrupted.
+	if errors.Is(err, context.Canceled) {
+		return err
+	}
 	if clierrors.IsUsageError(err) {
 		return reportEnvironmentError(cmd, format, err)
 	}

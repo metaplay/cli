@@ -76,6 +76,11 @@ func (q *environmentQuotaOutput) usage() string {
 	return fmt.Sprintf("You are using %d of %d free environments, counted across all your organizations.", q.Used, q.Limit)
 }
 
+// alsoUsed states the limit beside another reason that comes first.
+func (q *environmentQuotaOutput) alsoUsed() string {
+	return fmt.Sprintf("You are also using %d of %d free environments, counted across all your organizations.", q.Used, q.Limit)
+}
+
 // counted names the environments that take up the limit. A listed state
 // shows that a sleeping environment counts. The portal counts environments
 // the caller cannot see, so say where those are.

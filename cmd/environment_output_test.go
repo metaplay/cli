@@ -35,7 +35,7 @@ func TestWriteEnvironmentOverview(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A blank line opens the view and separates the title, table and notes.
-	want := []string{"", "Environments in blue-game", "", "NAME ID FAMILY SIZE INFRA SERVER", "Dev blue-game-dev development small ready not deployed", "Nap - free - sleeping -", "New - - - provisioning -", "Soon - - - provisioning -", "Test - - - no access unknown", "", "Inspect one with 'metaplay get env ID'.", "Partial results.", ""}
+	want := []string{"", "Environments in blue-game", "", "NAME ID FAMILY SIZE INFRA SERVER", "Dev blue-game-dev development small ready not deployed", "Nap - free - sleeping -", "New - - - provisioning -", "Soon - - - provisioning -", "Test - - - no access unknown", "", "Inspect one with 'metaplay get env ID --project-id blue-game'.", "Partial results.", ""}
 	lines := strings.Split(b.String(), "\n")
 	for i, row := range want {
 		if len(lines) <= i || !strings.HasPrefix(strings.Join(strings.Fields(lines[i]), " "), row) || (row == "" && lines[i] != "") {
@@ -189,5 +189,34 @@ func TestEnvironmentWithoutServer(t *testing.T) {
 	}
 	if !strings.Contains(b.String(), "metaplay deploy server --help") || strings.Contains(b.String(), "server-info") || strings.Contains(b.String(), "server-status") {
 		t.Fatal(b.String())
+	}
+}
+
+// JSON reports times in UTC and keeps the precision the portal sent.
+func TestNormalizeEnvironmentTime(t *testing.T) {
+	for raw, want := range map[string]string{
+		"2026-03-01T12:00:00.9+02:00": "2026-03-01T10:00:00.9Z",
+		"2026-03-01T10:00:00Z":        "2026-03-01T10:00:00Z",
+		"not a time":                  "not a time",
+	} {
+		if got := normalizeEnvironmentTime(&raw); got == nil || *got != want {
+			t.Errorf("%s: got %v, want %s", raw, got, want)
+		}
+	}
+	if normalizeEnvironmentTime(nil) != nil {
+		t.Error("a missing time must stay missing")
+	}
+}
+
+// A command printed for later must find the environment from any directory.
+func TestInspectEnvironmentCommand(t *testing.T) {
+	for _, tc := range []struct{ id, project, uuid, want string }{
+		{"blue-game-qa", "blue-game", "u", "metaplay get env blue-game-qa --project-id blue-game"},
+		{"blue-game-qa", "", "u", "metaplay get env u"},
+		{"", "blue-game", "u", "metaplay get env u"},
+	} {
+		if got := inspectEnvironmentCommand(tc.id, tc.project, tc.uuid); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
 	}
 }

@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -246,6 +247,10 @@ type environmentFailureDetails struct {
 }
 
 func reportEnvironmentError(cmd *cobra.Command, format string, err error) error {
+	// An interrupt in a dialog is not a failed read. Let the caller end as interrupted.
+	if errors.Is(err, context.Canceled) {
+		return err
+	}
 	failure := environmentFailure{Code: "PORTAL_ERROR", Message: "Could not read the environment data from the portal.", NextStep: "Check your connection and project access, then try again."}
 	usage := clierrors.IsUsageError(err)
 	if e, ok := errors.AsType[*environmentSelectionError](err); ok {

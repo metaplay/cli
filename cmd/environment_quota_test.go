@@ -90,3 +90,18 @@ func TestFreeQuotaVisibility(t *testing.T) {
 		t.Fatal(one.nextStep())
 	}
 }
+
+// A reached limit is shown beside a blocker that comes first, so that
+// fixing the first is not followed by a surprise.
+func TestFreeQuotaBesideAnotherBlocker(t *testing.T) {
+	full := newEnvironmentQuota(1, 1)
+	full.add("game", "", "game-demo", "", "Demo", "sleeping", "")
+	failure := freeCreationFailure("FREE_VERIFICATION_REQUIRED", full, false)
+	want := []string{"You are also using 1 of 1 free environments, counted across all your organizations.", "Demo (game-demo) in project game: sleeping"}
+	if !slices.Equal(failure.labels, want) || !strings.Contains(failure.Message, "verified email") {
+		t.Fatalf("labels %q, message %q", failure.labels, failure.Message)
+	}
+	if spare := freeCreationFailure("FREE_VERIFICATION_REQUIRED", newEnvironmentQuota(0, 1), false); len(spare.labels) != 0 {
+		t.Fatalf("an unused limit needs no remark: %q", spare.labels)
+	}
+}

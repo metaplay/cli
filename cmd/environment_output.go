@@ -93,6 +93,16 @@ func nameWithID(name, id string) string {
 	return name + " (" + id + ")"
 }
 
+// inspectEnvironmentCommand is a command that finds the environment from any
+// directory. An ID alone is looked up in the current directory's project
+// first, so name the project with it. A UUID needs no project.
+func inspectEnvironmentCommand(environmentID, projectID, environmentUUID string) string {
+	if environmentID == "" || projectID == "" {
+		return "metaplay get env " + cmp.Or(environmentUUID, environmentID)
+	}
+	return "metaplay get env " + environmentID + " --project-id " + projectID
+}
+
 // Text views open with a blank line, separate their sections with one and
 // close with one, as the other listing commands do.
 func writeEnvironmentSection(b *strings.Builder, title string, suffix ...string) {
@@ -181,8 +191,7 @@ func (e environmentOutput) statusText() (string, string) {
 	return infra, server
 }
 
-// Report every readable time as UTC with second precision, whatever layout
-// the portal used.
+// Report every readable time in UTC, whatever layout the portal used.
 func normalizeEnvironmentTime(raw *string) *string {
 	if raw == nil {
 		return nil
@@ -191,7 +200,7 @@ func normalizeEnvironmentTime(raw *string) *string {
 	if err != nil {
 		return raw
 	}
-	normalized := t.UTC().Format(time.RFC3339)
+	normalized := t.UTC().Format(time.RFC3339Nano)
 	return &normalized
 }
 
@@ -244,7 +253,7 @@ func writeEnvironmentOverview(w io.Writer, status *portalapi.GetProjectEnvironme
 	} else {
 		columns := []textColumn{{"NAME", nil}, {"ID", styles.RenderTechnical}, {"FAMILY", nil}, {"SIZE", nil}, {"INFRA", nil}, {"SERVER", nil}}
 		fmt.Fprintln(&b, strings.Join(renderTextTable(columns, rows), "\n"))
-		writeEnvironmentNote(&b, "Inspect one with 'metaplay get env ID'.")
+		writeEnvironmentNote(&b, "Inspect one with '"+inspectEnvironmentCommand("ID", out.ProjectID, "ID")+"'.")
 		if out.Partial {
 			fmt.Fprintln(&b, styles.RenderMuted("  "+environmentPartialNote))
 		}
@@ -323,10 +332,9 @@ func writeEnvironmentInspection(w io.Writer, status *portalapi.GetEnvironmentRes
 	if out.Partial {
 		writeEnvironmentNote(&b, environmentPartialNote)
 	}
-	target := cmp.Or(out.EnvironmentID, out.EnvironmentUUID)
 	if server == "-" {
 		writeEnvironmentSection(&b, "Next steps")
-		fmt.Fprintln(&b, "  Check again with", styles.RenderPrompt("metaplay get env "+target))
+		fmt.Fprintln(&b, "  Check again with", styles.RenderPrompt(inspectEnvironmentCommand(out.EnvironmentID, out.ProjectID, out.EnvironmentUUID)))
 	} else if server == "absent" {
 		writeEnvironmentSection(&b, "Next steps")
 		if out.Infrastructure.Status == "ready" {

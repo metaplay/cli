@@ -123,6 +123,11 @@ func TestChooseEnvironmentCreation(t *testing.T) {
 	if picked, err := selectEnvironmentOption(unique, "Development-Mini"); err != nil || picked.OptionID != "y" {
 		t.Fatalf("got %+v %v", picked, err)
 	}
+	// A label wins over an option whose ID spells the same text.
+	shadowed := availableEnvironmentsOutput{Options: []environmentOptionOutput{newEnvironmentOption("development-mini", "development", "large", nil), newEnvironmentOption("y", "development", "mini", nil)}}
+	if picked, err := selectEnvironmentOption(shadowed, "development-mini"); err != nil || picked.OptionID != "y" {
+		t.Fatalf("got %+v %v", picked, err)
+	}
 	for _, id := range []string{"c", "missing"} {
 		_, _, err := chooseEnvironmentCreation(status, "", id, "Test East", true, false)
 		requireCreationChoiceError(t, err, "OPTION_UNAVAILABLE")
