@@ -214,8 +214,8 @@ type serverImageBuild struct {
 }
 
 // prepareServerImageBuild resolves the image name, commit ID and build number,
-// and checks Docker, the build engine and the architectures, without building.
-// imageNameTemplate may contain '<projectID>' and '<autotag>'.
+// and checks that Docker and the build engine are available, without building.
+// flags must have passed validate(). imageNameTemplate may contain '<projectID>' and '<autotag>'.
 func prepareServerImageBuild(ctx context.Context, project *metaproj.MetaplayProject, imageNameTemplate string, flags serverImageBuildFlags, extraArgs []string) (*serverImageBuild, error) {
 	sdkMetadata, err := project.SdkMetadata()
 	if err != nil {

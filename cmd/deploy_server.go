@@ -45,6 +45,11 @@ type deployGameServerOpts struct {
 	buildFlags              serverImageBuildFlags
 }
 
+// deployTokenValidity is how long the access token taken after a --build must
+// stay valid: the StackAPI client keeps it through the push, the Helm install
+// and the readiness wait.
+const deployTokenValidity = 30 * time.Minute
+
 func init() {
 	o := deployGameServerOpts{}
 
@@ -217,12 +222,10 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 		if err != nil {
 			return err
 		}
+		o.argImageNameTag = build.params.imageName
 	}
 
-	switch {
-	case build != nil:
-		o.argImageNameTag = build.params.imageName
-	case o.argImageNameTag == "latest-local":
+	if o.argImageNameTag == "latest-local" {
 		// Resolve the local docker images matching project human ID.
 		localImages, err := envapi.ReadLocalDockerImagesByProjectID(cmd.Context(), project.Config.ProjectHumanID)
 		if err != nil {
@@ -296,7 +299,7 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 	if build != nil {
 		if o.flagDryRun {
 			log.Info().Msg(styles.RenderMuted("Dry-run mode: skipping image build"))
-			imageTag, err = extractDockerImageTag(build.params.imageName)
+			imageTag, err = extractDockerImageTag(o.argImageNameTag)
 			if err != nil {
 				return err
 			}
@@ -318,8 +321,8 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 			}
 
 			// The StackAPI client keeps the token it was created with, which may
-			// have expired during the build: take the current one, refreshed if needed.
-			_, tokenSet, err = resolveEnvironment(cmd.Context(), project, envConfig.HumanID)
+			// have expired during the build: take one valid for the rest of the deploy.
+			_, tokenSet, err = resolveEnvironmentValidFor(cmd.Context(), project, envConfig.HumanID, deployTokenValidity)
 			if err != nil {
 				return err
 			}
