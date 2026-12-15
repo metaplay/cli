@@ -33,7 +33,8 @@ func TestDeleteEnvironmentTerminal(t *testing.T) {
 		{"wrong ID even with yes", deleteByUUID, "yes", 0, prompt, append(warning, "canceled")},
 		{"interrupt", "env " + liveEnv, "\x03", 130, prompt, append(warning, "Canceled.")},
 		{"cancel", "env " + liveEnv, "", 0, prompt, append(warning, "canceled")},
-		{"exact ID", "env " + liveEnv, "blue-game-dev", 0, append(prompt, acceptDelete()), append(warning, "accepted", "metaplay get env")},
+		{"exact ID", "env " + liveEnv, "blue-game-dev", 0, append(prompt, acceptDelete()), append(warning, "Deletion requested.", "metaplay get env")},
+		{"paid even with yes", deleteByUUID, "", 1, []createExchange{inspectDelete(liveRow)}, []string{"Only free environments can be deleted from the CLI.", "To remove this environment, contact project support.", "/projects/" + liveProject + "?tab=2"}},
 		{"JSON requires yes", "env " + liveEnv + " --format=json", "blue-game-dev", 2, nil, []string{"INVALID_ARGUMENT", "--yes"}},
 		{"ambiguous even with yes", "env Dev --yes --project-uuid " + liveProject, "", 1, []createExchange{ambiguousDeleteStatus()}, []string{"Several environments", "UUID"}},
 	} {
@@ -73,6 +74,12 @@ func TestDeleteEnvironmentTerminal(t *testing.T) {
 				t.Fatalf("%v: %s", err, transcript.String())
 			}
 			requireDeleteOutput(t, transcript.String(), tc.want...)
+			if tc.name == "paid even with yes" {
+				text := transcript.String()
+				if strings.Contains(text, "Type blue-game-dev") || strings.Index(text, "/projects/") < strings.Index(text, "contact project support.") {
+					t.Fatalf("unexpected refusal: %s", text)
+				}
+			}
 			if entries, err := os.ReadDir(cli.Dir); err != nil || len(entries) != 0 {
 				t.Errorf("checkout changed: %v", err)
 			}

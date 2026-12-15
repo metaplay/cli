@@ -91,7 +91,7 @@ func (o *deleteEnvironmentOpts) Run(cmd *cobra.Command) error {
 	env := live.Environment
 	uuid := env.EnvironmentUuid.String()
 	if code := deletionBlocker(env); code != "" {
-		return writeEnvironmentFailure(cmd, o.flagFormat, deletionFailure(env, code), false)
+		return writeDeletionFailure(cmd, o.flagFormat, deletionFailure(env, code))
 	}
 	if environmentValue(env.FreeState) == "released" {
 		return writeDeletionReceipt(cmd, o.flagFormat, env, "released", "released", nil)
@@ -127,7 +127,7 @@ func (o *deleteEnvironmentOpts) Run(cmd *cobra.Command) error {
 		failure = deletionFailure(env, api.Code)
 		failure.Details = &environmentFailureDetails{Status: api.HTTPError.StatusCode}
 	}
-	result := writeEnvironmentFailure(cmd, o.flagFormat, failure, false)
+	result := writeDeletionFailure(cmd, o.flagFormat, failure)
 	if cmd.Context().Err() != nil && o.flagFormat != "json" {
 		displayError(result)
 	}
@@ -243,6 +243,10 @@ func deletionFailure(env *portalapi.GetEnvironmentResponse, code string) environ
 	case "ENVIRONMENT_REMOVAL_REQUIRES_SUPPORT":
 		failure.Message = "This environment requires manual removal."
 		failure.NextStep = "Contact project support to remove the environment."
+		if family := environmentValue(env.Family); family != "" && family != freeOptionLabel && family != "unknown" && env.FreeState == nil {
+			failure.Message = "Only free environments can be deleted from the CLI."
+			failure.NextStep = "To remove this environment, contact project support."
+		}
 		failure.SupportURL = strings.TrimRight(common.PortalBaseURL, "/") + "/projects/" + env.ProjectUuid.String() + "?tab=2"
 	case "ENVIRONMENT_PROVISIONING":
 		failure.Message = "The environment is still provisioning."
@@ -278,6 +282,14 @@ func deletionFailure(env *portalapi.GetEnvironmentResponse, code string) environ
 	return failure
 }
 
+func writeDeletionFailure(cmd *cobra.Command, format string, failure environmentFailure) error {
+	if format != "json" && failure.SupportURL != "" {
+		failure.NextStep += "\n  " + failure.SupportURL
+		failure.SupportURL = ""
+	}
+	return writeEnvironmentFailure(cmd, format, failure, false)
+}
+
 func writeDeletionReceipt(cmd *cobra.Command, format string, env *portalapi.GetEnvironmentResponse, status, state string, releasedAt *string) error {
 	uuid := env.EnvironmentUuid.String()
 	out := struct {
@@ -293,13 +305,21 @@ func writeDeletionReceipt(cmd *cobra.Command, format string, env *portalapi.GetE
 		},
 		State: state, ReleasedAt: releasedAt,
 	}
-	var steps []string
-	heading := "Deletion accepted"
-	if status == "pending" {
-		heading = "Deletion already pending"
+	if format != "json" {
+		message := "Deletion requested. The free slot is still in use."
+		hint, command := "Check progress with", out.InspectCommand
+		switch {
+		case state == "released":
+			message = "Environment deleted. The free slot has been released."
+			hint, command = "In your project directory, run", out.SyncCommand
+		case status == "pending":
+			message = "Deletion is already in progress. The free slot is still in use."
+		}
+		_, err := fmt.Fprintf(cmd.OutOrStdout(), "\n%s\n  %s %s\n\n", styles.RenderSuccess(message), hint, styles.RenderPrompt(command))
+		return err
 	}
+	var steps []string
 	if state == "released" {
-		heading = "Environment released"
 		steps = []string{"Run '" + out.SyncCommand + "' in the project directory to refresh the local environment list."}
 	} else {
 		quota := "metaplay get env --available --project-uuid " + out.ProjectUUID
@@ -313,21 +333,6 @@ func writeDeletionReceipt(cmd *cobra.Command, format string, env *portalapi.GetE
 			"After release, run '" + out.SyncCommand + "' in the project directory.",
 		}
 	}
-	if format == "json" {
-		out.NextStep = strings.Join(steps, " ")
-		return writeEnvironmentJSON(cmd.OutOrStdout(), out)
-	}
-	var b strings.Builder
-	writeEnvironmentSection(&b, heading)
-	writeEnvironmentFields(&b, [][2]string{
-		{"Name", out.Name}, {"ID", out.EnvironmentID}, {"UUID", uuid},
-		{"State", environmentStatusText(state)}, {"Released", environmentValue(releasedAt)},
-	})
-	writeEnvironmentSection(&b, "Next steps")
-	for _, step := range steps {
-		fmt.Fprintln(&b, " ", step)
-	}
-	fmt.Fprintln(&b)
-	_, err := io.WriteString(cmd.OutOrStdout(), b.String())
-	return err
+	out.NextStep = strings.Join(steps, " ")
+	return writeEnvironmentJSON(cmd.OutOrStdout(), out)
 }

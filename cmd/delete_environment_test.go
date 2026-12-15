@@ -198,6 +198,11 @@ func TestDeleteEnvironmentRefused(t *testing.T) {
 			checkCreateFailure(t, raw, tc.code)
 			if tc.code == "ENVIRONMENT_REMOVAL_REQUIRES_SUPPORT" {
 				requireDeleteOutput(t, raw, `"supportUrl":`, "/projects/"+liveProject+"?tab=2")
+				if tc.name == "paid" {
+					requireDeleteOutput(t, raw, `"message":"Only free environments can be deleted from the CLI."`, `"nextStep":"To remove this environment, contact project support."`)
+				} else {
+					requireDeleteOutput(t, raw, `"message":"This environment requires manual removal."`)
+				}
 			}
 		})
 	}
@@ -238,18 +243,21 @@ func TestDeleteEnvironmentOutcomes(t *testing.T) {
 }
 
 func TestDeleteEnvironmentText(t *testing.T) {
+	const inspect = "Check progress with metaplay get env " + liveEnv
 	for _, tc := range []struct {
-		name  string
-		steps []createExchange
-		want  []string
+		name          string
+		steps         []createExchange
+		message, hint string
 	}{
-		{"accepted", []createExchange{inspectDelete(allocationWithoutFamily("ready")), acceptDelete()}, []string{"Deletion accepted", "Dev", "blue-game-dev", "quota", "metaplay get env " + liveEnv, "metaplay update project-environments"}},
-		{"pending", []createExchange{inspectDelete(teardownRow("sending"))}, []string{"already pending", "quota", "metaplay get env " + liveEnv}},
-		{"released", []createExchange{inspectDelete(strings.Replace(deleteRow("released"), "active", "archived", 1))}, []string{"Environment released", "metaplay update project-environments"}},
+		{"accepted", []createExchange{inspectDelete(allocationWithoutFamily("ready")), acceptDelete()}, "Deletion requested. The free slot is still in use.", inspect},
+		{"pending", []createExchange{inspectDelete(teardownRow("sending"))}, "Deletion is already in progress. The free slot is still in use.", inspect},
+		{"released", []createExchange{inspectDelete(strings.Replace(deleteRow("released"), "active", "archived", 1))}, "Environment deleted. The free slot has been released.", "In your project directory, run metaplay update project-environments"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := executeEnvironmentCommand(t, deleteServer(t, tc.steps...), "delete "+deleteByUUID, 0, false)
-			requireDeleteOutput(t, raw, tc.want...)
+			if want := "\n" + tc.message + "\n  " + tc.hint + "\n\n"; raw != want {
+				t.Fatalf("got %q, want %q", raw, want)
+			}
 		})
 	}
 }
