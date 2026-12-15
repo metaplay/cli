@@ -74,6 +74,12 @@ func readEnvironmentCheckout() (*environmentCheckout, error) {
 }
 
 func resolveLiveTarget(ctx context.Context, client *portalapi.Client, projectUUID, projectID, target string) (*liveTarget, error) {
+	return resolveEnvironmentTarget(ctx, client, projectUUID, projectID, target, false)
+}
+
+// Destructive commands cannot resolve ambiguity through a picker or prefer
+// one spelling over another when multiple live environments match.
+func resolveEnvironmentTarget(ctx context.Context, client *portalapi.Client, projectUUID, projectID, target string, strict bool) (*liveTarget, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -101,7 +107,14 @@ func resolveLiveTarget(ctx context.Context, client *portalapi.Client, projectUUI
 	} else if !direct && target != "" {
 		// An explicit project takes precedence over the current directory.
 		// A readable checkout can still supply aliases if the live project ID matches.
-		checkout, _ = readEnvironmentCheckout()
+		var err error
+		checkout, err = readEnvironmentCheckout()
+		if strict && err != nil {
+			return nil, &environmentSelectionError{
+				Code: "project_file_unreadable", Message: "Could not verify local environment aliases.",
+				NextStep: "Repair metaplay-project.yaml or specify the exact environment UUID.",
+			}
+		}
 	}
 	if direct {
 		env, err := inspectEnvironmentUUID(client, projectUUID, projectID, target)
@@ -122,14 +135,14 @@ func resolveLiveTarget(ctx context.Context, client *portalapi.Client, projectUUI
 				return nil, err
 			}
 			if len(matches) > 0 {
-				env, err := inspectLiveMatch(client, matches)
+				env, err := inspectLiveMatch(client, matches, strict)
 				if err != nil {
 					return nil, err
 				}
 				return &liveTarget{Environment: env}, nil
 			}
 		}
-		if !tui.IsInteractiveMode() {
+		if strict || !tui.IsInteractiveMode() {
 			if target == "" {
 				return nil, clierrors.NewUsageError("Specify a project with --project-id, --project-uuid or --project")
 			}
@@ -169,13 +182,16 @@ func resolveLiveTarget(ctx context.Context, client *portalapi.Client, projectUUI
 	if target == "" {
 		return &liveTarget{Project: project, ProjectName: projectName}, nil
 	}
-	matches, err := liveEnvironmentMatches(project, projectName, checkout, target)
+	matches, err := liveEnvironmentMatches(project, projectName, checkout, target, strict)
 	if err != nil {
 		return nil, err
 	}
-	env, err := inspectLiveMatch(client, matches)
+	env, err := inspectLiveMatch(client, matches, strict)
 	if err != nil {
 		return nil, err
+	}
+	if strict && env.ProjectId != nil && *env.ProjectId != project.ProjectId {
+		return nil, &environmentSelectionError{Code: "project_mismatch", Message: "The environment project changed during selection."}
 	}
 	return &liveTarget{Environment: env, ProjectName: projectName}, nil
 }
@@ -212,19 +228,21 @@ func sameStackDomain(a, b string) bool {
 	return strings.EqualFold(strings.TrimSuffix(a, "."), strings.TrimSuffix(b, "."))
 }
 
-func liveEnvironmentMatches(project *portalapi.GetProjectEnvironmentStatusResponse, projectName string, checkout *environmentCheckout, target string) ([]portalapi.EnvironmentInfo, error) {
+func liveEnvironmentMatches(project *portalapi.GetProjectEnvironmentStatusResponse, projectName string, checkout *environmentCheckout, target string, strict bool) ([]portalapi.EnvironmentInfo, error) {
 	// Never let a stale alias silently fall through to a different live name.
 	var aliases []metaproj.ProjectEnvironmentConfig
 	if checkout != nil && checkout.ProjectID == project.ProjectId {
 		for _, local := range checkout.Environments {
-			if slices.Contains(local.Aliases, target) {
+			if slices.ContainsFunc(local.Aliases, func(alias string) bool {
+				return alias == target || (strict && strings.EqualFold(alias, target))
+			}) {
 				aliases = append(aliases, local)
 			}
 		}
 	}
 	// An exact ID, name or alias wins. Otherwise ignore letter case, so a
 	// name typed from memory still finds its environment.
-	var exact, folded []portalapi.EnvironmentInfo
+	var exact, folded, conflicts []portalapi.EnvironmentInfo
 	var choices, labels []string
 	verified := make([]bool, len(aliases))
 	short := project.ProjectId + "-" + target
@@ -232,10 +250,15 @@ func liveEnvironmentMatches(project *portalapi.GetProjectEnvironmentStatusRespon
 		choices = append(choices, env.EnvironmentUuid.String())
 		labels = append(labels, nameWithID(env.Name, env.EnvironmentId))
 		match := env.EnvironmentId == target || env.Name == target || env.EnvironmentId == short
+		aliasConflict := false
 		for i, alias := range aliases {
 			if alias.HumanID == env.EnvironmentId && alias.StackDomain != "" && sameStackDomain(alias.StackDomain, env.StackDomain) {
 				verified[i] = true
-				match = true
+				if slices.Contains(alias.Aliases, target) {
+					match = true
+				} else {
+					aliasConflict = true
+				}
 			}
 		}
 		info := portalapi.EnvironmentInfo{
@@ -249,6 +272,9 @@ func liveEnvironmentMatches(project *portalapi.GetProjectEnvironmentStatusRespon
 			exact = append(exact, info)
 		} else if strings.EqualFold(env.EnvironmentId, target) || strings.EqualFold(env.Name, target) || strings.EqualFold(env.EnvironmentId, short) {
 			folded = append(folded, info)
+		} else if aliasConflict {
+			// A case-only alias match can veto a different target, never select one.
+			conflicts = append(conflicts, info)
 		}
 	}
 	if slices.Contains(verified, false) {
@@ -258,8 +284,8 @@ func liveEnvironmentMatches(project *portalapi.GetProjectEnvironmentStatusRespon
 		}
 	}
 	matches := exact
-	if len(matches) == 0 {
-		matches = folded
+	if strict || len(matches) == 0 {
+		matches = append(matches, folded...)
 	}
 	if len(matches) == 0 {
 		next := "Use one of the IDs above, or list them with 'metaplay get env --project-id " + project.ProjectId + "'."
@@ -271,13 +297,13 @@ func liveEnvironmentMatches(project *portalapi.GetProjectEnvironmentStatusRespon
 			Choices: choices, Labels: labels, NextStep: next,
 		}
 	}
-	return matches, nil
+	return append(matches, conflicts...), nil
 }
 
-func inspectLiveMatch(client *portalapi.Client, matches []portalapi.EnvironmentInfo) (*portalapi.GetEnvironmentResponse, error) {
+func inspectLiveMatch(client *portalapi.Client, matches []portalapi.EnvironmentInfo, strict bool) (*portalapi.GetEnvironmentResponse, error) {
 	selected := &matches[0]
 	if len(matches) > 1 {
-		if !tui.IsInteractiveMode() {
+		if strict || !tui.IsInteractiveMode() {
 			var choices, labels []string
 			for _, env := range matches {
 				choices = append(choices, env.UID)
@@ -303,7 +329,7 @@ func inspectLiveMatch(client *portalapi.Client, matches []portalapi.EnvironmentI
 	if err != nil {
 		return nil, err
 	}
-	if env.ProjectUuid.String() != selected.ProjectUID || env.EnvironmentId != selected.HumanID || !sameStackDomain(env.StackDomain, selected.StackDomain) {
+	if (strict && env.Name != selected.Name) || env.ProjectUuid.String() != selected.ProjectUID || env.EnvironmentId != selected.HumanID || !sameStackDomain(env.StackDomain, selected.StackDomain) {
 		return nil, &environmentSelectionError{Code: "environment_changed", Message: "The environment changed during selection.", NextStep: "List the project's environments again and retry."}
 	}
 	return env, nil

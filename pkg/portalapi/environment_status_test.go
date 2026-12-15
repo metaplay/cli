@@ -57,7 +57,7 @@ func TestGetProjectEnvironmentStatus(t *testing.T) {
 
 func TestGetEnvironment(t *testing.T) {
 	body := strings.Replace(restrictedStatus, `"restricted"`, `"future"`, 1)
-	body = strings.Replace(body, `"actions":`, `"versions":{"helm":{},"sdk":{"current":"1.0"},"dotnet":{}},"actions":`, 1)
+	body = strings.Replace(body, `"actions":`, `"extra":true,"versions":{"helm":{},"sdk":{"current":"1.0"},"dotnet":{}},"actions":`, 1)
 	client := statusClient(t, "/api/cli/v1/environments/"+statusEnvironmentUUID, body)
 	result, err := client.GetEnvironment(statusEnvironmentUUID)
 	if err != nil {
@@ -84,6 +84,8 @@ func TestEnvironmentStatus_InvalidUUID(t *testing.T) {
 func TestEnvironmentStatus_InvalidResponse(t *testing.T) {
 	for _, test := range []struct{ field, replacement string }{
 		{`"environmentUuid"`, `"environmentUUID"`},
+		{`"environmentUuid"`, `"environmentUuid":"` + statusProjectUUID + `","environmentUuid"`},
+		{`"lifecycle"`, `"lifecycle":"deleting","lifecycle"`},
 		{statusEnvironmentUUID, strings.ReplaceAll(statusEnvironmentUUID, "-", "")},
 		{statusProjectUUID, "invalid"},
 		{`"name":"Dev"`, `"name":null`},

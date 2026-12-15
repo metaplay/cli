@@ -70,11 +70,16 @@ func offerFreeWaitlist(ctx context.Context, client *portalapi.Client, failure en
 	return failure
 }
 
-// Cancel a pending terminal read when the CLI receives an interrupt.
 func confirmFreeWaitlist(ctx context.Context, in io.Reader) bool {
+	answer := strings.TrimSpace(readEnvironmentAnswer(ctx, in))
+	return strings.EqualFold(answer, "y") || strings.EqualFold(answer, "yes")
+}
+
+// Cancel a pending terminal read when the CLI receives an interrupt.
+func readEnvironmentAnswer(ctx context.Context, in io.Reader) string {
 	reader, err := cancelreader.NewReader(in)
 	if err != nil {
-		return false
+		return ""
 	}
 	done := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() { reader.Cancel(); close(done) })
@@ -86,8 +91,7 @@ func confirmFreeWaitlist(ctx context.Context, in io.Reader) bool {
 	}()
 	scanner := bufio.NewScanner(reader)
 	if !scanner.Scan() || ctx.Err() != nil {
-		return false
+		return ""
 	}
-	answer := strings.TrimSpace(scanner.Text())
-	return strings.EqualFold(answer, "y") || strings.EqualFold(answer, "yes")
+	return scanner.Text()
 }

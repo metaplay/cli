@@ -89,6 +89,19 @@ func TestInvalidProjectAndEnvironmentResponses(t *testing.T) {
 	}
 }
 
+func TestDiscoveryRejectsDuplicateUUIDs(t *testing.T) {
+	projects := strings.Replace(projectListJSON, `"tier"`, `"projectUuid":"`+statusProjectUUID+`","projectUuid":"`+statusEnvironmentUUID+`","tier"`, 1)
+	client := statusClient(t, "/api/cli/v1/projects", projects)
+	if _, err := client.FetchUserOrgsAndProjects(); err == nil {
+		t.Error("accepted duplicate project UUID")
+	}
+	details := strings.Replace(detailsJSON, `"environmentUuid"`, `"environmentUuid":"`+statusEnvironmentUUID+`","environmentUuid"`, 1)
+	client = statusClient(t, "/api/cli/v1/environments?environmentId=blue-game-dev", `{"environments":[`+details+`]}`)
+	if _, err := client.FetchEnvironmentsByHumanID("blue-game-dev", ""); err == nil {
+		t.Error("accepted duplicate environment UUID")
+	}
+}
+
 func TestEnvironmentWireUUIDs(t *testing.T) {
 	for _, id := range []string{"11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"} {
 		for _, tc := range []struct {

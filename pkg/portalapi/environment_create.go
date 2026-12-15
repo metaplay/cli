@@ -147,9 +147,23 @@ func (c *Client) environmentRequestOnce(req *http.Request) (int, []byte, error) 
 		req.Header.Set("Content-Type", "application/json")
 	}
 	client := *config.GetClient()
+	if client.Transport == nil {
+		client.Transport = http.DefaultTransport
+	}
 	// A reused connection can cause net/http to retry a GET on disconnect.
 	if transport, ok := client.Transport.(*http.Transport); ok {
-		client.Transport = transport.Clone()
+		single := transport.Clone()
+		// HTTP/2 can replay a bodyless request after REFUSED_STREAM even
+		// on a fresh connection. Restrict DELETE to a single HTTP/1 request.
+		if req.Method == http.MethodDelete {
+			single.Protocols = new(http.Protocols)
+			single.Protocols.SetHTTP1(true)
+			if single.TLSClientConfig != nil {
+				single.TLSClientConfig.NextProtos = []string{"http/1.1"}
+			}
+			single.DisableKeepAlives = true
+		}
+		client.Transport = single
 		defer client.CloseIdleConnections()
 	}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
