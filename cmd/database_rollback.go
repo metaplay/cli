@@ -85,13 +85,13 @@ func init() {
 	cmd.Flags().BoolVar(&o.flagForce, "force", false, "Proceed even if a game server is currently deployed in the environment (DANGEROUS)")
 	cmd.Flags().BoolVar(&o.flagYes, "yes", false, "Skip the confirmation prompt (required in non-interactive mode)")
 	cmd.Flags().BoolVar(&o.flagConfirmProduction, "confirm-production", false, "Required when rolling back a production environment")
-	cmd.Flags().StringVarP(&o.flagFormat, "format", "f", databaseFormatText, "Output format (text or json)")
+	cmd.Flags().StringVarP(&o.flagFormat, "format", "f", formatText, "Output format (text or json)")
 
 	databaseCmd.AddCommand(cmd)
 }
 
 func (o *databaseRollbackOpts) Prepare(cmd *cobra.Command, args []string) error {
-	if err := validateDatabaseFormat(o.flagFormat); err != nil {
+	if err := validateFormat(o.flagFormat); err != nil {
 		return err
 	}
 	if !tui.IsInteractiveMode() {
@@ -181,7 +181,7 @@ func (o *databaseRollbackOpts) Run(cmd *cobra.Command) error {
 		)
 	})
 
-	if o.flagFormat == databaseFormatJSON {
+	if o.flagFormat == formatJSON {
 		return printShardResultsJSON("rollback", results)
 	}
 

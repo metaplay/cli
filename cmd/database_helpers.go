@@ -6,7 +6,6 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -81,44 +80,6 @@ func resolveEnvironmentForDatabaseOps(
 // itself continues on the server. Snapshot creation and rollback
 // normally finish well within this time.
 const databaseOperationTokenValidity = 6 * time.Hour
-
-// Output format constants used by database commands that support --format.
-const (
-	databaseFormatText = "text"
-	databaseFormatJSON = "json"
-)
-
-// validateDatabaseFormat checks a --format flag value and returns a usage
-// error if it is not one of the supported formats.
-func validateDatabaseFormat(flagFormat string) error {
-	switch flagFormat {
-	case databaseFormatText, databaseFormatJSON:
-		return nil
-	default:
-		return clierrors.NewUsageErrorf("Invalid format %q", flagFormat).
-			WithSuggestion("Use --format=text for human-readable output or --format=json for scripting")
-	}
-}
-
-// redirectLogForJSON sends the log to stderr when the output format is JSON, so
-// stdout carries only the JSON document. Progress lines, heartbeats, warnings and
-// login prompts all go through the log. Call it first in Run().
-func redirectLogForJSON(flagFormat string) {
-	if flagFormat == databaseFormatJSON {
-		log.Logger = stderrLogger
-	}
-}
-
-// printDatabaseJSON marshals the given value as indented JSON and writes it to
-// stdout. Used by commands that support --format=json.
-func printDatabaseJSON(value any) error {
-	out, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		return clierrors.Wrap(err, "Failed to marshal output as JSON")
-	}
-	fmt.Println(string(out))
-	return nil
-}
 
 // mapDatabaseHTTPError converts a *metahttp.HTTPError returned from the
 // database operations API into a user-friendly *clierrors.CLIError with a

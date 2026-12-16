@@ -53,13 +53,13 @@ func init() {
 		Run: runCommand(&o),
 	}
 
-	cmd.Flags().StringVarP(&o.flagFormat, "format", "f", databaseFormatText, "Output format (text or json)")
+	cmd.Flags().StringVarP(&o.flagFormat, "format", "f", formatText, "Output format (text or json)")
 
 	databaseCmd.AddCommand(cmd)
 }
 
 func (o *databaseOperationListOpts) Prepare(cmd *cobra.Command, args []string) error {
-	return validateDatabaseFormat(o.flagFormat)
+	return validateFormat(o.flagFormat)
 }
 
 func (o *databaseOperationListOpts) Run(cmd *cobra.Command) error {
@@ -75,8 +75,8 @@ func (o *databaseOperationListOpts) Run(cmd *cobra.Command) error {
 		return mapDatabaseHTTPError(err, "list operations")
 	}
 
-	if o.flagFormat == databaseFormatJSON {
-		return printDatabaseJSON(resp)
+	if o.flagFormat == formatJSON {
+		return printJSON(resp)
 	}
 
 	if len(resp.Operations) == 0 {

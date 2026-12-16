@@ -31,21 +31,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestValidateDatabaseFormat(t *testing.T) {
-	if err := validateDatabaseFormat("text"); err != nil {
-		t.Errorf("text should be valid, got %v", err)
-	}
-	if err := validateDatabaseFormat("json"); err != nil {
-		t.Errorf("json should be valid, got %v", err)
-	}
-	if err := validateDatabaseFormat("yaml"); err == nil {
-		t.Error("yaml should be invalid")
-	}
-	if err := validateDatabaseFormat(""); err == nil {
-		t.Error("empty should be invalid")
-	}
-}
-
 func TestParseRollbackTargetTime_Absolute(t *testing.T) {
 	now := time.Date(2026, 4, 9, 15, 30, 0, 0, time.UTC)
 	got, err := parseRollbackTargetTime("2026-04-09T14:00:00Z", now)

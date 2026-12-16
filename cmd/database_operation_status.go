@@ -56,13 +56,13 @@ func init() {
 	}
 
 	cmd.Flags().BoolVarP(&o.flagWatch, "watch", "w", false, "Poll until the operation reaches a terminal state")
-	cmd.Flags().StringVarP(&o.flagFormat, "format", "f", databaseFormatText, "Output format (text or json)")
+	cmd.Flags().StringVarP(&o.flagFormat, "format", "f", formatText, "Output format (text or json)")
 
 	databaseCmd.AddCommand(cmd)
 }
 
 func (o *databaseOperationStatusOpts) Prepare(cmd *cobra.Command, args []string) error {
-	return validateDatabaseFormat(o.flagFormat)
+	return validateFormat(o.flagFormat)
 }
 
 func (o *databaseOperationStatusOpts) Run(cmd *cobra.Command) error {
@@ -88,7 +88,7 @@ func (o *databaseOperationStatusOpts) Run(cmd *cobra.Command) error {
 	// fails during the watch or had already failed before it started. In text
 	// mode, the initial state and each status change are rendered. In JSON mode,
 	// stdout carries one document: the final state.
-	jsonMode := o.flagFormat == databaseFormatJSON
+	jsonMode := o.flagFormat == formatJSON
 	if !jsonMode {
 		if err := o.render(op); err != nil {
 			return err
@@ -118,8 +118,8 @@ func (o *databaseOperationStatusOpts) Run(cmd *cobra.Command) error {
 }
 
 func (o *databaseOperationStatusOpts) render(op *envapi.DatabaseOperation) error {
-	if o.flagFormat == databaseFormatJSON {
-		return printDatabaseJSON(op)
+	if o.flagFormat == formatJSON {
+		return printJSON(op)
 	}
 
 	log.Info().Msgf("%s %s", styles.RenderTitle("Operation:"), styles.RenderTechnical(op.OperationID))
