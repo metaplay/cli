@@ -61,8 +61,6 @@ func init() {
 }
 
 func (o *devServerOpts) Prepare(cmd *cobra.Command, args []string) error {
-	o.extraArgs = args
-
 	return nil
 }
 

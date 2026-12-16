@@ -83,23 +83,25 @@ func (args *PositionalArgs) GetHelpText() string {
 
 // ParseCommandLine stores argv into the positional arguments and the extra args.
 // argsLenAtDash is the number of arguments before '--', as cobra's ArgsLenAtDash
-// reports it, or -1 without '--'. In a command with extra args, '--' starts them,
-// so that 'deploy server ENV -- --set x=y' does not take '--set' as the image.
-// Otherwise '--' only ends the flags, so a value starting with '-' can be passed.
+// reports it, or -1 without '--'. In a command with extra args, as in kubectl,
+// only the words after '--' are extra args, so 'deploy server ENV -- --set x=y'
+// does not take '--set' as the image. Otherwise '--' only ends the flags, so a
+// value starting with '-' can be passed as a positional argument.
 func (args *PositionalArgs) ParseCommandLine(argv []string, argsLenAtDash int) error {
-	numPositional := len(argv)
-	if argsLenAtDash >= 0 && args.ExtraArgsPtr != nil {
-		numPositional = min(argsLenAtDash, len(argv))
+	words, extraArgs := argv, []string{}
+	if args.ExtraArgsPtr != nil && argsLenAtDash >= 0 {
+		dash := min(argsLenAtDash, len(argv))
+		words, extraArgs = argv[:dash], argv[dash:]
 	}
 
 	// Parse all positional arguments.
 	srcNdx := 0
 	for _, argSpec := range args.Specs {
 		// Check if the argument is provided.
-		hasArg := numPositional > srcNdx
+		hasArg := len(words) > srcNdx
 		if hasArg {
 			// Store the argument.
-			*argSpec.ValuePtr = argv[srcNdx]
+			*argSpec.ValuePtr = words[srcNdx]
 			srcNdx += 1
 		} else {
 			// If argument is required, error out.
@@ -110,25 +112,18 @@ func (args *PositionalArgs) ParseCommandLine(argv []string, argsLenAtDash int) e
 		}
 	}
 
-	// Parse remaining arguments as extra args.
-	hasExtraArgs := len(argv) > srcNdx
-	if hasExtraArgs {
-		// Extra arguments on command line, parse them into the extra args output if command
-		// allows extra args. Otherwise, error out on unexpected extra args.
+	// Refuse words that no positional argument takes.
+	if len(words) > srcNdx {
+		err := clierrors.NewUsageErrorf("Unexpected extra arguments: %s", strings.Join(words[srcNdx:], ", "))
 		if args.ExtraArgsPtr != nil {
-			*args.ExtraArgsPtr = argv[srcNdx:]
-		} else {
-			extraArgs := strings.Join(argv[srcNdx:], ", ")
-			return clierrors.NewUsageErrorf("Unexpected extra arguments: %s", extraArgs)
+			err = err.WithSuggestion("Pass extra arguments after '--', e.g., '-- " + strings.Join(words[srcNdx:], " ") + "'")
 		}
-	} else {
-		// No extra arguments on the command line. Store an empty array anyway (if extra args
-		// allowed by command).
-		if args.ExtraArgsPtr != nil {
-			*args.ExtraArgsPtr = []string{}
-		}
+		return err
 	}
 
+	if args.ExtraArgsPtr != nil {
+		*args.ExtraArgsPtr = extraArgs
+	}
 	return nil
 }
 

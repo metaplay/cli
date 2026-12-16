@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -25,8 +26,8 @@ func testPositionalArgs() (*PositionalArgs, *string, *string, *[]string) {
 	return args, &environment, &image, &extraArgs
 }
 
-// Only the arguments before '--' fill positional arguments. Everything else,
-// including words before '--' that no positional argument takes, is extra args.
+// Only the arguments before '--' fill positional arguments, and only those after
+// it are extra args.
 func TestParseCommandLine_DashEndsPositionalArgs(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
@@ -37,11 +38,9 @@ func TestParseCommandLine_DashEndsPositionalArgs(t *testing.T) {
 		wantExtraArgs []string
 	}{
 		{"no dash", []string{"nimbly", "mygame:1"}, -1, "nimbly", "mygame:1", []string{}},
-		{"no dash, extra words", []string{"nimbly", "mygame:1", "x"}, -1, "nimbly", "mygame:1", []string{"x"}},
 		{"dash after all positionals", []string{"nimbly", "mygame:1", "--set", "a=b"}, 2, "nimbly", "mygame:1", []string{"--set", "a=b"}},
 		{"dash leaves image empty", []string{"nimbly", "--set", "a=b"}, 1, "nimbly", "", []string{"--set", "a=b"}},
 		{"dash first", []string{"--set", "a=b"}, 0, "", "", []string{"--set", "a=b"}},
-		{"words before dash beyond positionals", []string{"nimbly", "mygame:1", "x", "--set", "a=b"}, 3, "nimbly", "mygame:1", []string{"x", "--set", "a=b"}},
 		{"dash with nothing after", []string{"nimbly"}, 1, "nimbly", "", []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -54,6 +53,32 @@ func TestParseCommandLine_DashEndsPositionalArgs(t *testing.T) {
 			}
 			if !slices.Equal(*extraArgs, tc.wantExtraArgs) {
 				t.Errorf("extra args = %q, want %q", *extraArgs, tc.wantExtraArgs)
+			}
+		})
+	}
+}
+
+// In a command with extra args, a word that no positional argument takes is
+// refused, rather than passed on, whether or not '--' follows. As in kubectl,
+// extra args must come after '--'.
+func TestParseCommandLine_RefusesSurplusWordsBeforeDash(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		argv          []string
+		argsLenAtDash int
+	}{
+		{"no dash", []string{"nimbly", "mygame:1", "x"}, -1},
+		{"before dash", []string{"nimbly", "mygame:1", "x", "--set", "a=b"}, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args, _, _, _ := testPositionalArgs()
+			err := args.ParseCommandLine(tc.argv, tc.argsLenAtDash)
+			if !clierrors.IsUsageError(err) {
+				t.Fatalf("want a usage error for the surplus 'x', got %v", err)
+			}
+			cliErr, _ := clierrors.AsCLIError(err)
+			if !strings.Contains(err.Error(), "x") || !strings.Contains(cliErr.Suggestion, "'--'") {
+				t.Errorf("error %q (suggestion %q) does not name 'x' and suggest '--'", err, cliErr.Suggestion)
 			}
 		})
 	}
