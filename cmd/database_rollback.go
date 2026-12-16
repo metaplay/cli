@@ -160,7 +160,7 @@ func (o *databaseRollbackOpts) Run(cmd *cobra.Command) error {
 	log.Info().Msgf("Rolling back '%s' on shard(s) %s to %s",
 		styles.RenderTechnical(envConfig.Name),
 		styles.RenderTechnical(formatShardList(shardIndices)),
-		styles.RenderTechnical(formatDatabaseTime(targetTime)))
+		styles.RenderTechnical(formatTime(targetTime)))
 	log.Info().Msg("")
 
 	multiShard := len(shardIndices) > 1
@@ -259,7 +259,7 @@ func (o *databaseRollbackOpts) confirmInteractively(
 			"All database changes after the target time will be lost.",
 		envName,
 		formatShardList(shardIndices),
-		formatDatabaseTime(targetTime),
+		formatTime(targetTime),
 	)
 	ok, err := tui.DoConfirmDialogDefaultNo(ctx, "Roll back database", body, "Continue?")
 	if err != nil {
@@ -290,8 +290,8 @@ func printRollbackWindowHint(caps *envapi.DatabaseCapabilitiesResponse, shardInd
 		}
 		log.Info().Msgf("  shard %d: %s → %s",
 			s.ShardIndex,
-			styles.RenderTechnical(formatDatabaseTime(s.RollbackWindow.EarliestTime)),
-			styles.RenderTechnical(formatDatabaseTime(s.RollbackWindow.LatestTime)))
+			styles.RenderTechnical(formatTime(s.RollbackWindow.EarliestTime)),
+			styles.RenderTechnical(formatTime(s.RollbackWindow.LatestTime)))
 	}
 	log.Info().Msg("")
 }
@@ -311,10 +311,10 @@ func warnIfOutsideRollbackWindow(caps *envapi.DatabaseCapabilitiesResponse, shar
 		if targetTime.Before(s.RollbackWindow.EarliestTime) || targetTime.After(s.RollbackWindow.LatestTime) {
 			log.Warn().Msgf("%s target time %s is outside the rollback window of shard %d (%s → %s)",
 				styles.RenderWarning("⚠"),
-				formatDatabaseTime(targetTime),
+				formatTime(targetTime),
 				s.ShardIndex,
-				formatDatabaseTime(s.RollbackWindow.EarliestTime),
-				formatDatabaseTime(s.RollbackWindow.LatestTime))
+				formatTime(s.RollbackWindow.EarliestTime),
+				formatTime(s.RollbackWindow.LatestTime))
 		}
 	}
 }

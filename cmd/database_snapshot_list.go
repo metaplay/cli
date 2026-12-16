@@ -131,7 +131,7 @@ func renderSnapshotTable(snapshots []envapi.DatabaseSnapshot) {
 			s.Identifier,
 			s.Type,
 			fmt.Sprintf("%d", s.ShardIndex),
-			formatDatabaseTime(s.CreatedAt),
+			formatTime(s.CreatedAt),
 			formatDatabaseAge(s.CreatedAt),
 			s.Status,
 			s.Name,

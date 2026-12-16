@@ -7,6 +7,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 
 	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/rs/zerolog/log"
@@ -48,4 +49,12 @@ func printJSON(value any) error {
 	}
 	fmt.Println(string(out))
 	return nil
+}
+
+// formatTime returns the time in UTC, eg, '2006-01-02 15:04:05 UTC', or '-' for the zero time.
+func formatTime(t time.Time) string {
+	if t.IsZero() {
+		return "-"
+	}
+	return t.UTC().Format("2006-01-02 15:04:05 MST")
 }

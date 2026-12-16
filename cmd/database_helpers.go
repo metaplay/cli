@@ -351,15 +351,6 @@ func formatDatabaseAgeAt(t time.Time, now time.Time) string {
 	}
 }
 
-// formatDatabaseTime renders a timestamp as the standard "YYYY-MM-DD HH:MM:SS
-// UTC" format used by the database commands' text output.
-func formatDatabaseTime(t time.Time) string {
-	if t.IsZero() {
-		return "-"
-	}
-	return t.UTC().Format("2006-01-02 15:04:05 MST")
-}
-
 // databaseOperationPollInterval returns the interval to use when polling
 // a database operation for status updates. The interval is shorter in
 // interactive mode (more responsive spinner feel) and longer in non-TTY

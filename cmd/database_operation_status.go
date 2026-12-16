@@ -132,11 +132,11 @@ func (o *databaseOperationStatusOpts) render(op *envapi.DatabaseOperation) error
 	// printing a confusing "-  (- ago)" placeholder.
 	if !op.CreatedAt.IsZero() {
 		log.Info().Msgf("  created:   %s  (%s ago)",
-			styles.RenderTechnical(formatDatabaseTime(op.CreatedAt)),
+			styles.RenderTechnical(formatTime(op.CreatedAt)),
 			formatDatabaseAge(op.CreatedAt))
 	}
 	if op.CompletedAt != nil {
-		log.Info().Msgf("  completed: %s", styles.RenderTechnical(formatDatabaseTime(*op.CompletedAt)))
+		log.Info().Msgf("  completed: %s", styles.RenderTechnical(formatTime(*op.CompletedAt)))
 	}
 	if op.Progress != nil {
 		log.Info().Msgf("  progress:  %d%%", *op.Progress)

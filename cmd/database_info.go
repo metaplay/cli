@@ -182,9 +182,9 @@ func (o *databaseInfoOpts) render(view databaseInfoView, envName string) error {
 		}
 		if s.RollbackWindow != nil {
 			log.Info().Msgf("      rollback window:    %s %s %s",
-				styles.RenderTechnical(formatDatabaseTime(s.RollbackWindow.EarliestTime)),
+				styles.RenderTechnical(formatTime(s.RollbackWindow.EarliestTime)),
 				styles.RenderMuted("→"),
-				styles.RenderTechnical(formatDatabaseTime(s.RollbackWindow.LatestTime)))
+				styles.RenderTechnical(formatTime(s.RollbackWindow.LatestTime)))
 		}
 	}
 	return nil
