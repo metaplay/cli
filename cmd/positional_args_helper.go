@@ -81,13 +81,21 @@ func (args *PositionalArgs) GetHelpText() string {
 	return strings.Join(lines, "\n")
 }
 
-func (args *PositionalArgs) ParseCommandLine(argv []string) error {
+// ParseCommandLine stores argv into the positional arguments and the extra args.
+// argsLenAtDash is the number of arguments before '--', as cobra's ArgsLenAtDash
+// reports it, or -1 without '--'. Only those fill positional arguments, so that
+// 'deploy server ENV -- --set x=y' does not take '--set' as the image.
+func (args *PositionalArgs) ParseCommandLine(argv []string, argsLenAtDash int) error {
+	numPositional := len(argv)
+	if argsLenAtDash >= 0 {
+		numPositional = argsLenAtDash
+	}
+
 	// Parse all positional arguments.
-	// log.Info().Msgf("Parsing command line: %v", argv)
 	srcNdx := 0
 	for _, argSpec := range args.Specs {
 		// Check if the argument is provided.
-		hasArg := len(argv) > srcNdx
+		hasArg := numPositional > srcNdx
 		if hasArg {
 			// Store the argument.
 			*argSpec.ValuePtr = argv[srcNdx]

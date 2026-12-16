@@ -412,7 +412,7 @@ func runCommand(opts CommandOptions) func(cmd *cobra.Command, args []string) {
 	return func(cmd *cobra.Command, args []string) {
 		posArgs, hasPosArgs := getUsePositionalArgs(opts)
 		if hasPosArgs {
-			err := posArgs.Arguments().ParseCommandLine(args)
+			err := posArgs.Arguments().ParseCommandLine(args, cmd.ArgsLenAtDash())
 			if err != nil {
 				// Add usage suggestion to the error
 				cliErr, ok := clierrors.AsCLIError(err)
