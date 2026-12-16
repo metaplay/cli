@@ -83,12 +83,13 @@ func (args *PositionalArgs) GetHelpText() string {
 
 // ParseCommandLine stores argv into the positional arguments and the extra args.
 // argsLenAtDash is the number of arguments before '--', as cobra's ArgsLenAtDash
-// reports it, or -1 without '--'. Only those fill positional arguments, so that
-// 'deploy server ENV -- --set x=y' does not take '--set' as the image.
+// reports it, or -1 without '--'. In a command with extra args, '--' starts them,
+// so that 'deploy server ENV -- --set x=y' does not take '--set' as the image.
+// Otherwise '--' only ends the flags, so a value starting with '-' can be passed.
 func (args *PositionalArgs) ParseCommandLine(argv []string, argsLenAtDash int) error {
 	numPositional := len(argv)
-	if argsLenAtDash >= 0 {
-		numPositional = argsLenAtDash
+	if argsLenAtDash >= 0 && args.ExtraArgsPtr != nil {
+		numPositional = min(argsLenAtDash, len(argv))
 	}
 
 	// Parse all positional arguments.

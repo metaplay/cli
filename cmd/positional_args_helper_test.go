@@ -73,33 +73,59 @@ func TestParseCommandLine_RequiredArgumentNotTakenFromAfterDash(t *testing.T) {
 	}
 }
 
-// Cobra removes '--' from the arguments it passes on, and ArgsLenAtDash tells
-// where it was: what runCommand hands to ParseCommandLine.
-func TestParseCommandLine_WithCobraDash(t *testing.T) {
-	args, environment, image, extraArgs := testPositionalArgs()
-	var parseErr error
-	cmd := &cobra.Command{
-		Use: "server",
-		Run: func(cmd *cobra.Command, argv []string) {
-			parseErr = args.ParseCommandLine(argv, cmd.ArgsLenAtDash())
-		},
+// Without extra args, '--' only ends the flags: the words after it still fill
+// positional arguments, so a value starting with '-' can be passed.
+func TestParseCommandLine_DashWithoutExtraArgs(t *testing.T) {
+	var pattern string
+	args := &PositionalArgs{}
+	args.AddStringArgument(&pattern, "PATTERN", "")
+
+	if err := args.ParseCommandLine([]string{"--set-string"}, 0); err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
-	var build bool
-	cmd.Flags().BoolVar(&build, "build", false, "")
+	if pattern != "--set-string" {
+		t.Errorf("PATTERN = %q, want \"--set-string\"", pattern)
+	}
+}
+
+// testDeployLikeOpts has the arguments of 'deploy server' and a --build flag.
+type testDeployLikeOpts struct {
+	UsePositionalArgs
+
+	argEnvironment string
+	argImage       string
+	extraArgs      []string
+	flagBuild      bool
+}
+
+func (o *testDeployLikeOpts) Prepare(cmd *cobra.Command, args []string) error { return nil }
+func (o *testDeployLikeOpts) Run(cmd *cobra.Command) error                    { return nil }
+
+// runCommand passes where cobra found '--' to ParseCommandLine, so the words
+// after it go to the extra args rather than to an empty positional argument.
+// Cobra removes '--' itself, so only runCommand can tell where it was.
+func TestRunCommand_DashStartsExtraArgs(t *testing.T) {
+	o := &testDeployLikeOpts{}
+	args := o.Arguments()
+	args.AddStringArgumentOpt(&o.argEnvironment, "ENVIRONMENT", "")
+	args.AddStringArgumentOpt(&o.argImage, "IMAGE", "")
+	args.SetExtraArgs(&o.extraArgs, "")
+
+	// A fresh command: cobra keeps ArgsLenAtDash from an earlier Execute.
+	cmd := &cobra.Command{Use: "server", Run: runCommand(o)}
+	cmd.Flags().BoolVar(&o.flagBuild, "build", false, "")
 	cmd.SetArgs([]string{"nimbly", "--build", "--", "--set", "a=b"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if parseErr != nil {
-		t.Fatalf("parse: %v", parseErr)
+
+	if o.argEnvironment != "nimbly" || o.argImage != "" {
+		t.Errorf("ENVIRONMENT, IMAGE = %q, %q, want \"nimbly\", \"\"", o.argEnvironment, o.argImage)
 	}
-	if *environment != "nimbly" || *image != "" {
-		t.Errorf("ENVIRONMENT, IMAGE = %q, %q, want \"nimbly\", \"\"", *environment, *image)
+	if !slices.Equal(o.extraArgs, []string{"--set", "a=b"}) {
+		t.Errorf("extra args = %q, want [--set a=b]", o.extraArgs)
 	}
-	if !slices.Equal(*extraArgs, []string{"--set", "a=b"}) {
-		t.Errorf("extra args = %q, want [--set a=b]", *extraArgs)
-	}
-	if !build {
+	if !o.flagBuild {
 		t.Error("--build before '--' was not parsed as a flag")
 	}
 }
