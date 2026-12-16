@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	clierrors "github.com/metaplay/cli/internal/errors"
+	"github.com/metaplay/cli/pkg/adminapi"
 	"github.com/metaplay/cli/pkg/metahttp"
 	"github.com/metaplay/cli/pkg/styles"
 	"github.com/rs/zerolog/log"
@@ -155,7 +156,7 @@ func (o *debugAdminRequestOpts) Run(cmd *cobra.Command) error {
 	}
 
 	adminAPIBaseURL := envConfig.GetAdminAPIBaseURL()
-	adminClient := metahttp.NewJSONClient(tokenSet, adminAPIBaseURL)
+	adminClient := adminapi.NewHTTPClient(tokenSet, adminAPIBaseURL)
 
 	// Prepare request body if needed
 	var requestBody any

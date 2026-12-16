@@ -27,12 +27,17 @@ type Client struct {
 
 // NewClient returns a client for the admin API at baseURL, eg, 'https://<host>'.
 func NewClient(tokenSet *auth.TokenSet, baseURL string) *Client {
+	return &Client{http: NewHTTPClient(tokenSet, baseURL)}
+}
+
+// NewHTTPClient returns an HTTP client for the admin API at baseURL, eg, 'https://<host>'.
+func NewHTTPClient(tokenSet *auth.TokenSet, baseURL string) *metahttp.Client {
 	httpClient := metahttp.NewJSONClient(tokenSet, baseURL)
 	// Don't follow redirects. The admin API only redirects when the credentials fail.
 	httpClient.Resty.SetRedirectPolicy(resty.RedirectPolicyFunc(func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}))
-	return &Client{http: httpClient}
+	return httpClient
 }
 
 // responseError returns an error for a failed admin API response. The server reports errors
