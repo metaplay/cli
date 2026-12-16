@@ -6,6 +6,7 @@ package kubeutil
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -19,8 +20,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/strategicpatch"
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/kubernetes/scheme"
+	typedcorev1 "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/tools/remotecommand"
 	watchtools "k8s.io/client-go/tools/watch"
@@ -94,7 +98,8 @@ func CreateDebugContainer(ctx context.Context, kubeCli *envapi.KubeClient, podNa
 	log.Debug().Msgf("Create debug container %s: interactive=%v, tty=%v, command='%s'", debugContainerName, interactive, tty, strings.Join(command, " "))
 
 	// Resolve target pod.
-	pod, err := kubeCli.Clientset.CoreV1().Pods(kubeCli.Namespace).Get(ctx, podName, metav1.GetOptions{})
+	pods := kubeCli.Clientset.CoreV1().Pods(kubeCli.Namespace)
+	pod, err := pods.Get(ctx, podName, metav1.GetOptions{})
 	if err != nil {
 		return "", fmt.Errorf("failed to get target pod %s: %w", podName, err)
 	}
@@ -113,9 +118,7 @@ func CreateDebugContainer(ctx context.Context, kubeCli *envapi.KubeClient, podNa
 
 	ephemeralContainer := newDebugEphemeralContainer(debugContainerName, targetContainerName, interactive, tty, command)
 
-	// Create ephemeral container using the ephemeral containers subresource
-	pod.Spec.EphemeralContainers = append(pod.Spec.EphemeralContainers, ephemeralContainer)
-	_, err = kubeCli.Clientset.CoreV1().Pods(kubeCli.Namespace).UpdateEphemeralContainers(ctx, podName, pod, metav1.UpdateOptions{})
+	err = addEphemeralContainer(ctx, pods, pod, ephemeralContainer)
 	if err != nil {
 		log.Error().Msgf("Failed to start ephemeral debug container: %v", err)
 		return "", err
@@ -128,6 +131,28 @@ func CreateDebugContainer(ctx context.Context, kubeCli *envapi.KubeClient, podNa
 	}
 
 	return debugContainerName, nil
+}
+
+// addEphemeralContainer adds container to pod with a strategic merge patch of the ephemeral
+// containers subresource, as kubectl debug does. Unlike an update, the patch does not conflict with
+// concurrent changes to the pod. It is computed so that it keeps the existing containers' order.
+func addEphemeralContainer(ctx context.Context, pods typedcorev1.PodInterface, pod *corev1.Pod, container corev1.EphemeralContainer) error {
+	podJSON, err := json.Marshal(pod)
+	if err != nil {
+		return fmt.Errorf("failed to marshal pod: %w", err)
+	}
+	debugPod := pod.DeepCopy()
+	debugPod.Spec.EphemeralContainers = append(debugPod.Spec.EphemeralContainers, container)
+	debugPodJSON, err := json.Marshal(debugPod)
+	if err != nil {
+		return fmt.Errorf("failed to marshal pod: %w", err)
+	}
+	patch, err := strategicpatch.CreateTwoWayMergePatch(podJSON, debugPodJSON, pod)
+	if err != nil {
+		return fmt.Errorf("failed to create patch for pod %s: %w", pod.Name, err)
+	}
+	_, err = pods.Patch(ctx, pod.Name, types.StrategicMergePatchType, patch, metav1.PatchOptions{}, "ephemeralcontainers")
+	return err
 }
 
 // newDebugEphemeralContainer returns the spec of a debug container that runs command, exactly as
