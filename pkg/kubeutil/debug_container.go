@@ -98,7 +98,8 @@ func CreateDebugContainer(ctx context.Context, kubeCli *envapi.KubeClient, podNa
 	log.Debug().Msgf("Create debug container %s: interactive=%v, tty=%v, command='%s'", debugContainerName, interactive, tty, strings.Join(command, " "))
 
 	// Resolve target pod.
-	pod, err := kubeCli.Clientset.CoreV1().Pods(kubeCli.Namespace).Get(ctx, podName, metav1.GetOptions{})
+	pods := kubeCli.Clientset.CoreV1().Pods(kubeCli.Namespace)
+	pod, err := pods.Get(ctx, podName, metav1.GetOptions{})
 	if err != nil {
 		return "", fmt.Errorf("failed to get target pod %s: %w", podName, err)
 	}
@@ -117,7 +118,7 @@ func CreateDebugContainer(ctx context.Context, kubeCli *envapi.KubeClient, podNa
 
 	ephemeralContainer := newDebugEphemeralContainer(debugContainerName, targetContainerName, interactive, tty, command)
 
-	err = addEphemeralContainer(ctx, kubeCli.Clientset.CoreV1().Pods(kubeCli.Namespace), pod, ephemeralContainer)
+	err = addEphemeralContainer(ctx, pods, pod, ephemeralContainer)
 	if err != nil {
 		log.Error().Msgf("Failed to start ephemeral debug container: %v", err)
 		return "", err
@@ -133,8 +134,8 @@ func CreateDebugContainer(ctx context.Context, kubeCli *envapi.KubeClient, podNa
 }
 
 // addEphemeralContainer adds container to pod with a strategic merge patch of the ephemeral
-// containers subresource, as kubectl debug does. Unlike an update, the patch does not carry the
-// pod's resourceVersion, so it does not fail when something else changes the pod meanwhile.
+// containers subresource, as kubectl debug does. Unlike an update, the patch does not conflict with
+// concurrent changes to the pod. It is computed so that it keeps the existing containers' order.
 func addEphemeralContainer(ctx context.Context, pods typedcorev1.PodInterface, pod *corev1.Pod, container corev1.EphemeralContainer) error {
 	podJSON, err := json.Marshal(pod)
 	if err != nil {
