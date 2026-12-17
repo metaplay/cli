@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -109,6 +110,10 @@ func TestExtractSdkReleaseFiles(t *testing.T) {
 		t.Errorf("extracted files:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 
+	// Windows has no Unix permissions.
+	if runtime.GOOS == "windows" {
+		return
+	}
 	info, err := os.Stat(filepath.Join(targetDir, "entrypoint", "output", "entrypoint"))
 	if err != nil {
 		t.Fatal(err)
