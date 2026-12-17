@@ -1,0 +1,132 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Environment user API",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/tenant/v1/{tenantName}/databases/capabilities": {
+      "get": {
+        "operationId": "getDatabaseCapabilities",
+        "summary": "Read database features per shard",
+        "x-required-role": "game-admin",
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenantName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "An empty array means no supported shards.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseCapabilitiesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "404": {
+            "description": "Environment or endpoint unavailable"
+          },
+          "500": {
+            "description": "Could not read database capabilities"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "MetaplayPortalUserBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "DatabaseCapabilitiesResponse": {
+        "type": "object",
+        "required": [
+          "shards"
+        ],
+        "properties": {
+          "shards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseShardCapabilities"
+            }
+          }
+        }
+      },
+      "DatabaseShardCapabilities": {
+        "type": "object",
+        "required": [
+          "shardIndex",
+          "clusterId",
+          "provider",
+          "supportsSnapshots",
+          "supportsRollback",
+          "maxManualSnapshots"
+        ],
+        "properties": {
+          "shardIndex": {
+            "type": "integer"
+          },
+          "clusterId": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "supportsSnapshots": {
+            "type": "boolean"
+          },
+          "supportsRollback": {
+            "type": "boolean"
+          },
+          "maxManualSnapshots": {
+            "type": "integer"
+          },
+          "rollbackWindow": {
+            "$ref": "#/components/schemas/DatabaseRollbackWindow"
+          }
+        }
+      },
+      "DatabaseRollbackWindow": {
+        "type": "object",
+        "required": [
+          "earliestTime",
+          "latestTime"
+        ],
+        "properties": {
+          "earliestTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "latestTime": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "Inclusive time range. Omitted from a shard when the provider supplies no rollback window."
+      }
+    }
+  }
+}
