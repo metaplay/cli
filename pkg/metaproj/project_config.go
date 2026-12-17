@@ -60,9 +60,13 @@ type ProjectConfig struct {
 
 	ProjectHumanID string `yaml:"projectID"`     // The project's human ID (as in the portal)
 	BuildRootDir   string `yaml:"buildRootDir"`  // Relative path to the docker build root directory
-	SdkRootDir     string `yaml:"sdkRootDir"`    // Relative path to the MetaplaySDK directory
+	SdkRootDir     string `yaml:"sdkRootDir"`    // Relative path to the MetaplaySDK directory, for a project with the SDK's sources
 	BackendDir     string `yaml:"backendDir"`    // Relative path to the project-specific backend directory
 	SharedCodeDir  string `yaml:"sharedCodeDir"` // Relative path to the shared code directory
+
+	// SDK version of a project that references the SDK as NuGet packages, in place of sdkRootDir. It must
+	// be the version of the project's Metaplay packages.
+	SdkVersion *version.Version `yaml:"sdkVersion"`
 
 	// Relative path to the Unity (client) project (optional).
 	//

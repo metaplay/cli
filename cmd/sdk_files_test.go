@@ -1,0 +1,160 @@
+/*
+ * Copyright Metaplay. Licensed under the Apache-2.0 license.
+ */
+
+package cmd
+
+import (
+	"archive/zip"
+	"context"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/hashicorp/go-version"
+	"github.com/metaplay/cli/pkg/metaproj"
+)
+
+const testVersionYaml = `sdkVersion: %s
+defaultDotnetRuntimeVersion: "11.0"
+defaultServerChartVersion: 0.12.0
+defaultBotClientChartVersion: 0.4.2
+minInfraVersion: 0.2.9
+minServerChartVersion: 0.10.0
+minBotClientChartVersion: 0.4.2
+minDotnetSdkVersion: 11.0.0
+nodeVersion: 26.13.0
+pnpmVersion: 12.29.0
+`
+
+func writeTestSdkZip(t *testing.T, files map[string]os.FileMode) string {
+	t.Helper()
+	zipPath := filepath.Join(t.TempDir(), "sdk.zip")
+	f, err := os.Create(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := zip.NewWriter(f)
+	for name, mode := range files {
+		header := &zip.FileHeader{Name: name, Method: zip.Deflate}
+		header.SetMode(mode)
+		entry, err := w.CreateHeader(header)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := entry.Write([]byte("content of " + name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return zipPath
+}
+
+// Only the files that image builds and web client deployments use are extracted, and the
+// binaries stay executable.
+func TestExtractSdkReleaseFiles(t *testing.T) {
+	zipPath := writeTestSdkZip(t, map[string]os.FileMode{
+		"MetaplaySDK/version.yaml":                            0o644,
+		"MetaplaySDK/Dockerfile.server-packages":              0o644,
+		"MetaplaySDK/Dockerfile.server-packages.dockerignore": 0o644,
+		"MetaplaySDK/entrypoint/output/entrypoint":            0o755,
+		"MetaplaySDK/ToyBox/output/toybox":                    0o755,
+		"MetaplaySDK/WebClientPresets/blazor.yaml":            0o644,
+		"MetaplaySDK/Dockerfile.server":                       0o644,
+		"MetaplaySDK/Dockerfile.server.dockerignore":          0o644,
+		"MetaplaySDK/PrebuiltDashboard/index.html":            0o644,
+		"MetaplaySDK/Backend/Cloud/Cloud.csproj":              0o644,
+		"MetaplaySDK/entrypoint/main.go":                      0o644,
+		"MetaplaySDK/Dockerfile.server-packages.extra":        0o644,
+		"README.md": 0o644,
+		"Samples/HelloWorld/metaplay-project.yaml":   0o644,
+		"MetaplaySDK/WebClientPresetsOther/foo.yaml": 0o644,
+	})
+	targetDir := t.TempDir()
+	if err := extractSdkReleaseFiles(zipPath, targetDir); err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+	err := filepath.WalkDir(targetDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(targetDir, path)
+		got = append(got, filepath.ToSlash(rel))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(got)
+	want := []string{
+		"Dockerfile.server-packages",
+		"Dockerfile.server-packages.dockerignore",
+		"ToyBox/output/toybox",
+		"WebClientPresets/blazor.yaml",
+		"entrypoint/output/entrypoint",
+		"version.yaml",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("extracted files:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	info, err := os.Stat(filepath.Join(targetDir, "entrypoint", "output", "entrypoint"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm()&0o100 == 0 {
+		t.Errorf("entrypoint mode = %v, want it executable", info.Mode().Perm())
+	}
+}
+
+// An SDK release from before the SDK's NuGet packages has no Dockerfile for them.
+func TestExtractSdkReleaseFiles_NoDockerfile(t *testing.T) {
+	zipPath := writeTestSdkZip(t, map[string]os.FileMode{"MetaplaySDK/version.yaml": 0o644, "MetaplaySDK/Dockerfile.server": 0o644})
+	if err := extractSdkReleaseFiles(zipPath, t.TempDir()); err == nil || !strings.Contains(err.Error(), "no MetaplaySDK/Dockerfile.server-packages") {
+		t.Errorf("extractSdkReleaseFiles() = %v, want the error about the missing Dockerfile.server-packages", err)
+	}
+}
+
+// The files of METAPLAYCLI_SDK_FILES are used when they are of the project's SDK version.
+func TestSdkFilesDir_Override(t *testing.T) {
+	testCases := []struct {
+		name         string
+		filesVersion string
+		wantErr      string
+	}{
+		{name: "same version", filesVersion: "40.0.0"},
+		{name: "other version", filesVersion: "41.0.0", wantErr: "are of SDK 41.0.0, but the project's sdkVersion is 40.0.0"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			filesDir := t.TempDir()
+			content := strings.Replace(testVersionYaml, "%s", tc.filesVersion, 1)
+			if err := os.WriteFile(filepath.Join(filesDir, "version.yaml"), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv(sdkFilesEnvVar, filesDir)
+			project, err := metaproj.NewMetaplayProject(".", &metaproj.ProjectConfig{SdkVersion: version.Must(version.NewVersion("40.0.0"))})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			dir, err := sdkFilesDir(context.Background(), project)
+			if tc.wantErr == "" {
+				if err != nil || dir != filesDir {
+					t.Errorf("sdkFilesDir() = %q, %v, want %q", dir, err, filesDir)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("sdkFilesDir() = %q, %v, want an error containing %q", dir, err, tc.wantErr)
+			}
+		})
+	}
+}

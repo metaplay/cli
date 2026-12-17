@@ -32,6 +32,16 @@ var OldestSupportedSdkVersion = version.Must(version.NewVersion("32.0.0"))
 // ErrSdkNotFound is returned when the Metaplay SDK directory does not exist.
 var ErrSdkNotFound = errors.New("SDK directory not found")
 
+// The version of a project's Metaplay packages, such as '40.0.0' or '40.0.0-rc.1'.
+var sdkPackageVersionPattern = regexp.MustCompile(`^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$`)
+
+// NeedsSdkSourcesError is the error of an operation that needs the SDK's sources, such as a custom
+// LiveOps Dashboard or the SDK's own tests, on a project that references the SDK as NuGet packages.
+func NeedsSdkSourcesError() *clierrors.CLIError {
+	return clierrors.New("This needs the Metaplay SDK's sources, but the project references the SDK as NuGet packages").
+		WithDetails("metaplay-project.yaml has 'sdkVersion' in place of 'sdkRootDir', so the project has no MetaplaySDK directory.")
+}
+
 // Reserved alias names that cannot be used for environment aliases.
 var reservedAliases = []string{
 	"all",
@@ -74,9 +84,31 @@ type MetaplayProject struct {
 	sdkMetadataErr error
 }
 
+// UsesSdkPackages tells whether the project references the SDK as NuGet packages (sdkVersion in
+// metaplay-project.yaml), instead of having the SDK's sources (sdkRootDir).
+func (project *MetaplayProject) UsesSdkPackages() bool {
+	return project.Config.SdkVersion != nil
+}
+
+// SdkVersion returns the project's SDK version: its sdkVersion, or the version of the SDK in sdkRootDir.
+func (project *MetaplayProject) SdkVersion() (*version.Version, error) {
+	if project.UsesSdkPackages() {
+		return project.Config.SdkVersion, nil
+	}
+	sdkMetadata, err := project.SdkMetadata()
+	if err != nil {
+		return nil, err
+	}
+	return sdkMetadata.SdkVersion, nil
+}
+
 // SdkMetadata returns the parsed MetaplaySDK/version.yaml, loading it on first use.
-// The result, including a failure, is cached.
+// The result, including a failure, is cached. A project on the SDK's NuGet packages has no
+// MetaplaySDK/, so this fails for it: the commands that work on such a project do not call it.
 func (project *MetaplayProject) SdkMetadata() (*MetaplayVersionMetadata, error) {
+	if project.UsesSdkPackages() && project.sdkMetadata == nil {
+		return nil, NeedsSdkSourcesError()
+	}
 	if project.sdkMetadata == nil && project.sdkMetadataErr == nil {
 		project.sdkMetadata, project.sdkMetadataErr = LoadSdkVersionMetadata(project.GetSdkRootDir())
 		// Map well known errors to helpful errors
@@ -99,7 +131,12 @@ func (project *MetaplayProject) GetBuildRootDir() string {
 	return filepath.Join(project.RelativeDir, project.Config.BuildRootDir)
 }
 
+// GetSdkRootDir returns the path of the project's MetaplaySDK directory. A project on the SDK's NuGet
+// packages has none: check UsesSdkPackages() first.
 func (project *MetaplayProject) GetSdkRootDir() string {
+	if project.UsesSdkPackages() {
+		log.Panic().Msg("GetSdkRootDir() called for a project on the SDK's NuGet packages")
+	}
 	return filepath.Join(project.RelativeDir, project.Config.SdkRootDir)
 }
 
@@ -342,11 +379,22 @@ func ValidateProjectConfig(projectDir string, config *ProjectConfig) error {
 	if err := validateProjectDir(projectDir, "buildRootDir", config.BuildRootDir); err != nil {
 		return err
 	}
-	// Note the SDK directory may be missing if SDK is not yet installed but we have a
-	// metaplay-project.yaml, for example when cloning a sample project. We only check
-	// the path is well-formed.
-	if err := validateProjectPath("sdkRootDir", config.SdkRootDir); err != nil {
-		return err
+	// A project has the SDK's sources in sdkRootDir, or references the SDK's NuGet packages at
+	// sdkVersion. The SDK directory may be missing if the SDK is not yet installed, for example
+	// when cloning a sample project, so we only check the path is well-formed.
+	switch {
+	case config.SdkRootDir != "" && config.SdkVersion != nil:
+		return fmt.Errorf("both 'sdkRootDir' and 'sdkVersion' are set: a project has the SDK's sources in 'sdkRootDir' or references the SDK's NuGet packages at 'sdkVersion'")
+	case config.SdkVersion != nil:
+		if !sdkPackageVersionPattern.MatchString(config.SdkVersion.Original()) {
+			return fmt.Errorf("invalid sdkVersion ('%s'): give the version of the project's Metaplay packages, such as '40.0.0'", config.SdkVersion.Original())
+		}
+	case config.SdkRootDir == "":
+		return fmt.Errorf("required field 'sdkRootDir' or 'sdkVersion' is missing: 'sdkRootDir' for a project with the SDK's sources, 'sdkVersion' for one on the SDK's NuGet packages")
+	default:
+		if err := validateProjectPath("sdkRootDir", config.SdkRootDir); err != nil {
+			return err
+		}
 	}
 	if err := validateProjectDir(projectDir, "backendDir", config.BackendDir); err != nil {
 		return err

@@ -87,6 +87,12 @@ func (o *initSdkOpts) Run(cmd *cobra.Command) error {
 	// in metaplay-project.yaml points. Outside a project, it is given with --sdk-directory.
 	var sdkDirectory string
 	if project != nil {
+		// A project on the SDK's NuGet packages gets the SDK from NuGet when it builds.
+		if project.UsesSdkPackages() {
+			return clierrors.Newf("The project references the Metaplay SDK as NuGet packages, at SDK %s", project.Config.SdkVersion).
+				WithDetails("Its builds restore the SDK's packages, so it has no MetaplaySDK directory to download the SDK into.").
+				WithSuggestion("Change the project's SDK version with 'metaplay update sdk'")
+		}
 		sdkDirectory = project.GetSdkRootDir()
 
 		// --sdk-directory must match sdkRootDir, or the project would not find the SDK.
