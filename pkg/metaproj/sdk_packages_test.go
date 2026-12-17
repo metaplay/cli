@@ -27,6 +27,9 @@ func TestValidateProjectConfig_SdkFields(t *testing.T) {
 		{name: "sources", sdkRootDir: "MetaplaySDK"},
 		{name: "packages", sdkVersion: "40.0.0"},
 		{name: "prerelease packages", sdkVersion: "40.0.0-pre.1"},
+		{name: "second publish", sdkVersion: "40.0.0.1"},
+		{name: "second publish of prerelease packages", sdkVersion: "40.0.0.1-rc.1"},
+		{name: "five parts", sdkVersion: "40.0.0.1.2", wantErr: "invalid sdkVersion"},
 		{name: "both", sdkRootDir: "MetaplaySDK", sdkVersion: "40.0.0", wantErr: "both 'sdkRootDir' and 'sdkVersion' are set"},
 		{name: "neither", wantErr: "required field 'sdkRootDir' or 'sdkVersion' is missing"},
 		{name: "major only", sdkVersion: "40", wantErr: "invalid sdkVersion"},
@@ -82,5 +85,21 @@ func TestSdkPackagesProject(t *testing.T) {
 	}
 	if _, err := project.SdkMetadata(); err == nil || !strings.Contains(err.Error(), "NuGet packages") {
 		t.Errorf("SdkMetadata() error = %v, want the error about the SDK's sources", err)
+	}
+}
+
+// The packages at X.Y.Z and X.Y.Z.R are of the SDK release X.Y.Z, with the same pre-release label.
+func TestSdkReleaseOfPackages(t *testing.T) {
+	for packages, want := range map[string]string{
+		"40.0.0":           "40.0.0",
+		"40.0.0.3":         "40.0.0",
+		"40.0.1":           "40.0.1",
+		"40.1.2.1-rc.1":    "40.1.2-rc.1",
+		"40.0.0.1-pre.dev": "40.0.0-pre.dev",
+	} {
+		got := SdkReleaseOfPackages(version.Must(version.NewVersion(packages)))
+		if !got.Equal(version.Must(version.NewVersion(want))) || got.String() != want {
+			t.Errorf("SdkReleaseOfPackages(%s) = %s, want %s", packages, got, want)
+		}
 	}
 }

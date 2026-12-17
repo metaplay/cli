@@ -33,7 +33,7 @@ var OldestSupportedSdkVersion = version.Must(version.NewVersion("32.0.0"))
 var ErrSdkNotFound = errors.New("SDK directory not found")
 
 // The version of a project's Metaplay packages, such as '40.0.0' or '40.0.0-rc.1'.
-var sdkPackageVersionPattern = regexp.MustCompile(`^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$`)
+var sdkPackageVersionPattern = regexp.MustCompile(`^\d+\.\d+\.\d+(\.\d+)?(-[0-9A-Za-z.-]+)?$`)
 
 // NeedsSdkSourcesError is the error of an operation that needs the SDK's sources, such as a custom
 // LiveOps Dashboard or the SDK's own tests, on a project that references the SDK as NuGet packages.
@@ -90,10 +90,24 @@ func (project *MetaplayProject) UsesSdkPackages() bool {
 	return project.Config.SdkVersion != nil
 }
 
-// SdkVersion returns the project's SDK version: its sdkVersion, or the version of the SDK in sdkRootDir.
+// SdkReleaseOfPackages returns the version of the SDK release whose NuGet packages are at
+// packagesVersion. A package version can never be published again, so a later publish of a
+// release gets a fourth version part, the revision: the packages at X.Y.Z and X.Y.Z.R are of the
+// release X.Y.Z, with the same pre-release label.
+func SdkReleaseOfPackages(packagesVersion *version.Version) *version.Version {
+	segments := packagesVersion.Segments()
+	release := fmt.Sprintf("%d.%d.%d", segments[0], segments[1], segments[2])
+	if prerelease := packagesVersion.Prerelease(); prerelease != "" {
+		release += "-" + prerelease
+	}
+	return version.Must(version.NewVersion(release))
+}
+
+// SdkVersion returns the project's SDK version: the release of the packages that its sdkVersion
+// names, or the version of the SDK in sdkRootDir.
 func (project *MetaplayProject) SdkVersion() (*version.Version, error) {
 	if project.UsesSdkPackages() {
-		return project.Config.SdkVersion, nil
+		return SdkReleaseOfPackages(project.Config.SdkVersion), nil
 	}
 	sdkMetadata, err := project.SdkMetadata()
 	if err != nil {

@@ -165,15 +165,20 @@ func TestCheckPackageImageContract(t *testing.T) {
 	}
 }
 
-// The files of METAPLAYCLI_SDK_FILES are used when they are of the project's SDK version.
+// The files of METAPLAYCLI_SDK_FILES are used when they are of the release of the project's packages.
 func TestSdkFilesDir_Override(t *testing.T) {
 	testCases := []struct {
-		name         string
-		filesVersion string
-		wantErr      string
+		name            string
+		packagesVersion string
+		filesVersion    string
+		wantErr         string
 	}{
-		{name: "same version", filesVersion: "40.0.0"},
-		{name: "other version", filesVersion: "41.0.0", wantErr: "are of SDK 41.0.0, but the project's sdkVersion is 40.0.0"},
+		{name: "same version", packagesVersion: "40.0.0", filesVersion: "40.0.0"},
+		{name: "second publish", packagesVersion: "40.0.0.2", filesVersion: "40.0.0"},
+		{name: "second publish of a pre-release", packagesVersion: "40.0.0.1-rc.1", filesVersion: "40.0.0-rc.1"},
+		{name: "patch release", packagesVersion: "40.0.1", filesVersion: "40.0.0", wantErr: "are of SDK 40.0.0"},
+		{name: "other version", packagesVersion: "40.0.0", filesVersion: "41.0.0", wantErr: "are of SDK 41.0.0, but the project's packages (sdkVersion 40.0.0) are of SDK 40.0.0"},
+		{name: "other pre-release", packagesVersion: "40.0.0.1-rc.2", filesVersion: "40.0.0-rc.1", wantErr: "are of SDK 40.0.0-rc.1"},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -183,7 +188,7 @@ func TestSdkFilesDir_Override(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv(sdkFilesEnvVar, filesDir)
-			project, err := metaproj.NewMetaplayProject(".", &metaproj.ProjectConfig{SdkVersion: version.Must(version.NewVersion("40.0.0"))})
+			project, err := metaproj.NewMetaplayProject(".", &metaproj.ProjectConfig{SdkVersion: version.Must(version.NewVersion(tc.packagesVersion))})
 			if err != nil {
 				t.Fatal(err)
 			}

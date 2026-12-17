@@ -89,7 +89,7 @@ func (o *initSdkOpts) Run(cmd *cobra.Command) error {
 	if project != nil {
 		// A project on the SDK's NuGet packages gets the SDK from NuGet when it builds.
 		if project.UsesSdkPackages() {
-			return clierrors.Newf("The project references the Metaplay SDK as NuGet packages, at SDK %s", project.Config.SdkVersion).
+			return clierrors.Newf("The project references the Metaplay SDK as NuGet packages, at version %s", project.Config.SdkVersion.Original()).
 				WithDetails("Its builds restore the SDK's packages, so it has no MetaplaySDK directory to download the SDK into.").
 				WithSuggestion("Change the project's SDK version with 'metaplay update sdk'")
 		}

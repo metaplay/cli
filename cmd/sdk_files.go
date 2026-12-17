@@ -53,14 +53,15 @@ var sdkReleaseFiles = []string{
 
 // sdkFilesDir returns the directory of the SDK's files that server image builds and web client
 // deployments use: the project's MetaplaySDK directory, or for a project on the SDK's NuGet
-// packages, the files of the SDK release at its sdkVersion, which are downloaded from the portal
-// once per version.
+// packages, the files of the SDK release of the packages at its sdkVersion, which are downloaded
+// from the portal once per release.
 func sdkFilesDir(ctx context.Context, project *metaproj.MetaplayProject) (string, error) {
 	if !project.UsesSdkPackages() {
 		return project.GetSdkRootDir(), nil
 	}
 
-	sdkVersion := project.Config.SdkVersion
+	packagesVersion := project.Config.SdkVersion
+	sdkVersion := metaproj.SdkReleaseOfPackages(packagesVersion)
 	dir := strings.TrimSpace(os.Getenv(sdkFilesEnvVar))
 	isOverride := dir != ""
 	if isOverride {
@@ -80,7 +81,7 @@ func sdkFilesDir(ctx context.Context, project *metaproj.MetaplayProject) (string
 		return "", clierrors.Wrapf(err, "Failed to read the SDK files in %s", dir)
 	}
 	if !metadata.SdkVersion.Equal(sdkVersion) {
-		err := clierrors.Newf("The SDK files in %s are of SDK %s, but the project's sdkVersion is %s", dir, metadata.SdkVersion, sdkVersion)
+		err := clierrors.Newf("The SDK files in %s are of SDK %s, but the project's packages (sdkVersion %s) are of SDK %s", dir, metadata.SdkVersion, packagesVersion, sdkVersion)
 		if isOverride {
 			return "", err.WithSuggestion(fmt.Sprintf("Point %s at the files of SDK %s", sdkFilesEnvVar, sdkVersion))
 		}

@@ -14,6 +14,7 @@ import (
 	"github.com/hashicorp/go-version"
 	"github.com/rs/zerolog/log"
 
+	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/internal/tui"
 	"github.com/metaplay/cli/pkg/auth"
 	"github.com/metaplay/cli/pkg/metaproj"
@@ -28,8 +29,9 @@ var projectSdkVersionPattern = regexp.MustCompile(`(?m)^sdkVersion:[ \t]*("[^"\r
 var propsSdkVersionPattern = regexp.MustCompile(`<MetaplaySDKVersion>[^<]*</MetaplaySDKVersion>`)
 
 // runForSdkPackages updates a project on the SDK's NuGet packages: it sets sdkVersion in
-// metaplay-project.yaml and MetaplaySDKVersion in Directory.Build.props to the new version, and
-// the project's next build restores the new packages.
+// metaplay-project.yaml and MetaplaySDKVersion in Directory.Build.props to the latest publish of the
+// new release's packages, and the project's next build restores them. A newer publish of the
+// project's own release is an update too.
 func (o *updateSdkOpts) runForSdkPackages(ctx context.Context, projectDir string, currentVersion *version.Version) error {
 	log.Info().Msg("")
 	log.Info().Msg(styles.RenderTitle("Update Metaplay SDK"))
@@ -45,8 +47,10 @@ func (o *updateSdkOpts) runForSdkPackages(ctx context.Context, projectDir string
 	}
 	portalClient := portalapi.NewClient(tokenSet)
 
-	log.Info().Msgf("Current SDK version:  %s", styles.RenderTechnical(currentVersion.String()))
-	log.Info().Msgf("SDK location:         %s", styles.RenderTechnical("NuGet packages"))
+	// The portal knows the SDK's releases, and the feeds the publishes of their packages.
+	currentRelease := metaproj.SdkReleaseOfPackages(currentVersion)
+	log.Info().Msgf("Current SDK version:  %s", styles.RenderTechnical(currentRelease.String()))
+	log.Info().Msgf("SDK location:         %s", styles.RenderTechnical("NuGet packages "+currentVersion.Original()))
 	log.Info().Msg("")
 
 	log.Info().Msg("Checking for available updates...")
@@ -55,26 +59,62 @@ func (o *updateSdkOpts) runForSdkPackages(ctx context.Context, projectDir string
 		return fmt.Errorf("failed to fetch SDK versions: %w", err)
 	}
 	var versions []portalapi.SdkVersionInfo
+	var currentInfo *portalapi.SdkVersionInfo
+	hasNewerRelease := false
 	for _, v := range allVersions {
-		if v.Downloadable {
-			versions = append(versions, v)
+		if !v.Downloadable {
+			continue
+		}
+		versions = append(versions, v)
+		if parsed, err := version.NewVersion(v.Version); err == nil {
+			hasNewerRelease = hasNewerRelease || parsed.GreaterThan(currentRelease)
+		}
+	}
+	for i := range versions {
+		if parsed, err := version.NewVersion(versions[i].Version); err == nil && parsed.Equal(currentRelease) {
+			currentInfo = &versions[i]
 		}
 	}
 
-	var targetVersion *portalapi.SdkVersionInfo
-	if o.flagToVersion != "" {
-		targetVersion, err = resolveTargetVersion(o.flagToVersion, versions, currentVersion)
+	// A newer publish of the current release's packages
+	var currentLatest *version.Version
+	if currentInfo != nil {
+		feedURL, _ := sdkPackagesFeed(currentInfo)
+		currentLatest, err = latestSdkPackagesVersion(ctx, feedURL, currentRelease)
 		if err != nil {
 			return err
 		}
-	} else {
-		targetVersion, err = selectVersionInteractively(versions, currentVersion)
+	}
+	hasNewerPublish := currentLatest != nil && currentLatest.GreaterThan(currentVersion)
+
+	var targetVersion *portalapi.SdkVersionInfo
+	if o.flagToVersion != "" {
+		if currentInfo != nil && portalapi.CanonicalizeSdkVersion(o.flagToVersion) == currentInfo.Version {
+			targetVersion = currentInfo
+		} else {
+			targetVersion, err = resolveTargetVersion(o.flagToVersion, versions, currentRelease)
+			if err != nil {
+				return err
+			}
+		}
+	} else if hasNewerRelease {
+		if hasNewerPublish {
+			log.Info().Msgf("The packages of SDK %s have a newer publish, %s: 'metaplay update sdk --to-version %s' updates to it.",
+				currentRelease, currentLatest.Original(), currentRelease)
+		}
+		targetVersion, err = selectVersionInteractively(versions, currentRelease)
 		if err != nil {
 			return err
 		}
 		if targetVersion == nil {
 			return nil
 		}
+	} else if hasNewerPublish {
+		targetVersion = currentInfo
+	} else {
+		log.Info().Msg("")
+		log.Info().Msg(styles.RenderSuccess(fmt.Sprintf("✅ Your SDK is already up to date (version %s, packages %s)", currentRelease, currentVersion.Original())))
+		return nil
 	}
 	if err := parseAndValidateSdkVersion(targetVersion.Version); err != nil {
 		return err
@@ -95,6 +135,34 @@ func (o *updateSdkOpts) runForSdkPackages(ctx context.Context, projectDir string
 		}
 	}
 
+	// The latest publish of the target release's packages
+	targetRelease, err := version.NewVersion(targetVersion.Version)
+	if err != nil {
+		return fmt.Errorf("invalid target version: %w", err)
+	}
+	feedURL, feedName := sdkPackagesFeed(targetVersion)
+	packagesVersion := currentLatest
+	if targetVersion != currentInfo {
+		packagesVersion, err = latestSdkPackagesVersion(ctx, feedURL, targetRelease)
+		if err != nil {
+			return err
+		}
+	}
+	if packagesVersion == nil {
+		return clierrors.Newf("The packages of SDK %s are not all on %s", targetVersion.Version, feedName).
+			WithSuggestion("Try again once the SDK's packages are published")
+	}
+	if !packagesVersion.GreaterThan(currentVersion) {
+		log.Info().Msg("")
+		log.Info().Msg(styles.RenderSuccess(fmt.Sprintf("✅ Your SDK is already up to date (version %s, packages %s)", currentRelease, currentVersion.Original())))
+		return nil
+	}
+	newPackages := packagesVersion.Original()
+	log.Info().Msgf("Packages of SDK %s:  %s (%s)", targetVersion.Version, styles.RenderTechnical(newPackages), feedName)
+	if feedURL == nugetTestPackagesURL {
+		log.Info().Msg(styles.RenderWarning(fmt.Sprintf("These packages are on NuGet's test gallery, int.nugettest.org: the project's nuget.config must list %s.", nugetTestServiceIndex)))
+	}
+
 	log.Info().Msg("")
 	log.Info().Msg(styles.RenderTitle(fmt.Sprintf("Updating SDK to %s", styles.RenderTechnical(targetVersion.Version))))
 	log.Info().Msg("")
@@ -102,7 +170,7 @@ func (o *updateSdkOpts) runForSdkPackages(ctx context.Context, projectDir string
 	// The packages' version first: if metaplay-project.yaml were changed alone, the project's builds
 	// would restore the old packages with the files of the new release.
 	propsPath := filepath.Join(projectDir, "Directory.Build.props")
-	propsUpdated, err := replaceInFile(propsPath, propsSdkVersionPattern, fmt.Sprintf("<MetaplaySDKVersion>%s</MetaplaySDKVersion>", targetVersion.Version))
+	propsUpdated, err := replaceInFile(propsPath, propsSdkVersionPattern, fmt.Sprintf("<MetaplaySDKVersion>%s</MetaplaySDKVersion>", newPackages))
 	if err != nil {
 		return err
 	}
@@ -111,7 +179,7 @@ func (o *updateSdkOpts) runForSdkPackages(ctx context.Context, projectDir string
 	}
 
 	projectConfigPath := filepath.Join(projectDir, metaproj.ConfigFileName)
-	if updated, err := replaceInFile(projectConfigPath, projectSdkVersionPattern, fmt.Sprintf(`sdkVersion: "%s"`, targetVersion.Version)); err != nil {
+	if updated, err := replaceInFile(projectConfigPath, projectSdkVersionPattern, fmt.Sprintf(`sdkVersion: "%s"`, newPackages)); err != nil {
 		return err
 	} else if !updated {
 		return fmt.Errorf("%s has no sdkVersion to update", projectConfigPath)
@@ -119,12 +187,14 @@ func (o *updateSdkOpts) runForSdkPackages(ctx context.Context, projectDir string
 	log.Info().Msgf("  Set sdkVersion in %s", styles.RenderTechnical(projectConfigPath))
 
 	log.Info().Msg("")
-	log.Info().Msg(styles.RenderSuccess(fmt.Sprintf("✅ SDK updated successfully to version %s!", targetVersion.Version)))
+	log.Info().Msg(styles.RenderSuccess(fmt.Sprintf("✅ SDK updated successfully to version %s, packages %s!", targetVersion.Version, newPackages)))
 	if !propsUpdated {
 		log.Info().Msg("")
-		log.Info().Msg(styles.RenderWarning(fmt.Sprintf("%s sets no MetaplaySDKVersion: update the project's Metaplay packages to %s yourself, the version sdkVersion now names.", propsPath, targetVersion.Version)))
+		log.Info().Msg(styles.RenderWarning(fmt.Sprintf("%s sets no MetaplaySDKVersion: update the project's Metaplay packages to %s yourself, the version sdkVersion now names.", propsPath, newPackages)))
 	}
-	printSdkReleaseNotes(targetVersion, currentVersion)
+	if targetVersion != currentInfo {
+		printSdkReleaseNotes(targetVersion, currentRelease)
+	}
 	return nil
 }
 
