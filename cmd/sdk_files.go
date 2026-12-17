@@ -91,7 +91,8 @@ func sdkFilesDir(ctx context.Context, project *metaproj.MetaplayProject) (string
 }
 
 // sdkReleaseFilesDir returns the directory of the release files of an SDK version in the user's
-// cache, downloading the SDK from the portal first if they are not there.
+// cache, downloading the SDK from the portal first if they are not there. The user must be logged
+// in and able to get the SDK from the portal even when its files are cached.
 func sdkReleaseFilesDir(ctx context.Context, sdkVersion *version.Version) (string, error) {
 	cacheDir, err := os.UserCacheDir()
 	if err != nil {
@@ -99,12 +100,7 @@ func sdkReleaseFilesDir(ctx context.Context, sdkVersion *version.Version) (strin
 	}
 	filesRoot := filepath.Join(cacheDir, "metaplay", "sdk-files")
 	dir := filepath.Join(filesRoot, sdkVersion.String())
-	if _, err := os.Stat(filepath.Join(dir, "version.yaml")); err == nil {
-		log.Debug().Msgf("Using the cached files of SDK %s in %s", sdkVersion, dir)
-		return dir, nil
-	}
 
-	log.Info().Msgf("Downloading the files of SDK %s from the Metaplay portal", styles.RenderTechnical(sdkVersion.String()))
 	authProvider, err := auth.NewDefaultAuthProvider()
 	if err != nil {
 		return "", err
@@ -125,6 +121,12 @@ func sdkReleaseFilesDir(ctx context.Context, sdkVersion *version.Version) (strin
 		return "", clierrors.Newf("SDK %s is not on the portal", sdkVersion).
 			WithSuggestion("Check sdkVersion in metaplay-project.yaml, and the available versions with 'metaplay get sdk-versions'")
 	}
+	if _, err := os.Stat(filepath.Join(dir, "version.yaml")); err == nil {
+		log.Debug().Msgf("Using the cached files of SDK %s in %s", sdkVersion, dir)
+		return dir, nil
+	}
+
+	log.Info().Msgf("Downloading the files of SDK %s from the Metaplay portal", styles.RenderTechnical(sdkVersion.String()))
 	zipPath, err := portalClient.DownloadSdkByVersionID(os.TempDir(), versionInfo.ID, nil)
 	if err != nil {
 		return "", clierrors.Wrapf(err, "Failed to download SDK %s", sdkVersion)
