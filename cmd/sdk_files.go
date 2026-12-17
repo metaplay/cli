@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/go-version"
 	"github.com/rs/zerolog/log"
@@ -54,7 +55,7 @@ var sdkReleaseFiles = []string{
 // sdkFilesDir returns the directory of the SDK's files that server image builds and web client
 // deployments use: the project's MetaplaySDK directory, or for a project on the SDK's NuGet
 // packages, the files of the SDK release of the packages at its sdkVersion, which are downloaded
-// from the portal once per release.
+// from the portal and cached.
 func sdkFilesDir(ctx context.Context, project *metaproj.MetaplayProject) (string, error) {
 	if !project.UsesSdkPackages() {
 		return project.GetSdkRootDir(), nil
@@ -92,7 +93,8 @@ func sdkFilesDir(ctx context.Context, project *metaproj.MetaplayProject) (string
 
 // sdkReleaseFilesDir returns the directory of the release files of an SDK version in the user's
 // cache, downloading the SDK from the portal first if they are not there. The user must be logged
-// in and able to get the SDK from the portal even when its files are cached.
+// in and able to get the SDK from the portal even when its files are cached. The cache keeps the
+// files of only the SDK version downloaded last.
 func sdkReleaseFilesDir(ctx context.Context, sdkVersion *version.Version) (string, error) {
 	cacheDir, err := os.UserCacheDir()
 	if err != nil {
@@ -152,7 +154,36 @@ func sdkReleaseFilesDir(ctx context.Context, sdkVersion *version.Version) (strin
 			return "", clierrors.Wrapf(err, "Failed to move the files of SDK %s to %s", sdkVersion, dir)
 		}
 	}
+	removeOtherSdkReleaseFiles(filesRoot, dir, time.Now())
 	return dir, nil
+}
+
+// A download into the SDK files cache that is older than this was interrupted.
+const sdkFilesDownloadMaxAge = time.Hour
+
+// removeOtherSdkReleaseFiles removes from the SDK files cache in filesRoot all but the files in
+// keep, and the downloads in progress, which are in directories that start with a dot.
+func removeOtherSdkReleaseFiles(filesRoot, keep string, now time.Time) {
+	entries, err := os.ReadDir(filesRoot)
+	if err != nil {
+		log.Debug().Msgf("Failed to list the SDK files cache %s: %v", filesRoot, err)
+		return
+	}
+	for _, entry := range entries {
+		path := filepath.Join(filesRoot, entry.Name())
+		if path == keep {
+			continue
+		}
+		if strings.HasPrefix(entry.Name(), ".") {
+			info, err := entry.Info()
+			if err != nil || now.Sub(info.ModTime()) < sdkFilesDownloadMaxAge {
+				continue
+			}
+		}
+		if err := os.RemoveAll(path); err != nil {
+			log.Debug().Msgf("Failed to remove %s from the SDK files cache: %v", path, err)
+		}
+	}
 }
 
 // checkPackageImageContract checks that this CLI knows the image build contract of the SDK release

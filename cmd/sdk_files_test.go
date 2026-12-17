@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/go-version"
 	clierrors "github.com/metaplay/cli/internal/errors"
@@ -207,5 +208,35 @@ func TestSdkFilesDir_Override(t *testing.T) {
 				t.Errorf("sdkFilesDir() = %q, %v, want an error containing %q", dir, err, tc.wantErr)
 			}
 		})
+	}
+}
+
+// The SDK files cache keeps only the release just downloaded, and the downloads that may still be
+// in progress.
+func TestRemoveOtherSdkReleaseFiles(t *testing.T) {
+	filesRoot := t.TempDir()
+	now := time.Now()
+	for _, name := range []string{"40.0.0", "40.0.0-pre1", "39.0.0", ".download-fresh", ".download-stale"} {
+		if err := os.MkdirAll(filepath.Join(filesRoot, name, "entrypoint"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stale := now.Add(-2 * sdkFilesDownloadMaxAge)
+	if err := os.Chtimes(filepath.Join(filesRoot, ".download-stale"), stale, stale); err != nil {
+		t.Fatal(err)
+	}
+
+	removeOtherSdkReleaseFiles(filesRoot, filepath.Join(filesRoot, "40.0.0"), now)
+
+	entries, err := os.ReadDir(filesRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, entry := range entries {
+		got = append(got, entry.Name())
+	}
+	if want := []string{".download-fresh", "40.0.0"}; strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("left in the cache: %v, want %v", got, want)
 	}
 }
