@@ -626,17 +626,21 @@ func buildDockerImage(ctx context.Context, params buildDockerImageParams) error 
 			WithSuggestion("Check that 'sharedCodeDir' in metaplay-project.yaml points to the correct location")
 	}
 
-	// Rebase paths to be relative to docker build root. The SDK release files of a project on the
-	// SDK's NuGet packages are outside it: the build gets them as the 'sdk' build context instead.
-	var sdkArgs []string
+	// Rebase paths to be relative to docker build root. A project on the SDK's NuGet packages builds
+	// from its root (its buildRootDir is '.'), and the SDK release's files are outside it: the build
+	// gets them as the 'sdk' build context, by the contract of packageImageContract.
+	var layoutArgs []string
 	var rebasedDockerFilePath string
 	if params.project.UsesSdkPackages() {
 		absSdkRootPath, err := filepath.Abs(sdkRootPath)
 		if err != nil {
 			return clierrors.Wrap(err, "Failed to resolve path to the SDK files")
 		}
+		if err := checkPackageImageContract(absSdkRootPath); err != nil {
+			return err
+		}
 		rebasedDockerFilePath = filepath.Join(absSdkRootPath, dockerFileName)
-		sdkArgs = []string{"--build-context", "sdk=" + absSdkRootPath}
+		layoutArgs = []string{"--build-context", "sdk=" + absSdkRootPath}
 	} else {
 		rebasedSdkRoot, err := rebasePath(sdkRootPath, buildRootDir)
 		if err != nil {
@@ -646,11 +650,14 @@ func buildDockerImage(ctx context.Context, params buildDockerImageParams) error 
 		if err != nil {
 			return clierrors.Wrap(err, "Failed to resolve path to Dockerfile.server from build root")
 		}
-		sdkArgs = []string{"--build-arg", "SDK_ROOT=" + filepath.ToSlash(rebasedSdkRoot)}
-	}
-	rebasedProjectRoot, err := rebasePath(params.project.RelativeDir, buildRootDir)
-	if err != nil {
-		return clierrors.Wrap(err, "Failed to resolve path to project root from build root")
+		rebasedProjectRoot, err := rebasePath(params.project.RelativeDir, buildRootDir)
+		if err != nil {
+			return clierrors.Wrap(err, "Failed to resolve path to project root from build root")
+		}
+		layoutArgs = []string{
+			"--build-arg", "SDK_ROOT=" + filepath.ToSlash(rebasedSdkRoot),
+			"--build-arg", "PROJECT_ROOT=" + filepath.ToSlash(rebasedProjectRoot),
+		}
 	}
 
 	// Rebase paths relative to project root dir (where metaplay-project.yaml is located).
@@ -690,7 +697,6 @@ func buildDockerImage(ctx context.Context, params buildDockerImageParams) error 
 			"--pull",
 			"-t", params.imageName,
 			"-f", filepath.ToSlash(rebasedDockerFilePath),
-			"--build-arg", "PROJECT_ROOT=" + filepath.ToSlash(rebasedProjectRoot),
 			"--build-arg", "BACKEND_DIR=" + filepath.ToSlash(rebasedBackendDir),
 			"--build-arg", "SHARED_CODE_DIR=" + filepath.ToSlash(rebasedSharedCodeDir),
 			"--build-arg", "METAPLAY_DOTNET_SDK_VERSION=" + projectDotnetVersion,
@@ -698,7 +704,7 @@ func buildDockerImage(ctx context.Context, params buildDockerImageParams) error 
 			"--build-arg", fmt.Sprintf("BUILD_NUMBER=%s", params.buildNumber),
 			"--build-arg", fmt.Sprintf("COMMIT_ID=%s", params.commitID),
 		},
-		sdkArgs,
+		layoutArgs,
 	)
 
 	// If target platform is specified, set it explicitly.

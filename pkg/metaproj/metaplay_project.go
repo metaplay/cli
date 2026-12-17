@@ -389,6 +389,16 @@ func ValidateProjectConfig(projectDir string, config *ProjectConfig) error {
 		if !sdkPackageVersionPattern.MatchString(config.SdkVersion.Original()) {
 			return fmt.Errorf("invalid sdkVersion ('%s'): give the version of the project's Metaplay packages, such as '40.0.0'", config.SdkVersion.Original())
 		}
+		// The server image of a project on the packages builds from the project root, with the backend and
+		// shared code directories in it.
+		if filepath.Clean(config.BuildRootDir) != "." {
+			return fmt.Errorf("buildRootDir ('%s') must be '.' in a project on the SDK's NuGet packages: its server image builds from the project root", config.BuildRootDir)
+		}
+		for _, field := range []struct{ name, dir string }{{"backendDir", config.BackendDir}, {"sharedCodeDir", config.SharedCodeDir}} {
+			if field.dir != "" && !filepath.IsLocal(field.dir) {
+				return fmt.Errorf("field '%s' ('%s') must be inside the project root in a project on the SDK's NuGet packages: its server image builds from the project root", field.name, field.dir)
+			}
+		}
 	case config.SdkRootDir == "":
 		return fmt.Errorf("required field 'sdkRootDir' or 'sdkVersion' is missing: 'sdkRootDir' for a project with the SDK's sources, 'sdkVersion' for one on the SDK's NuGet packages")
 	default:

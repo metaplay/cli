@@ -7,6 +7,7 @@ package cmd
 import (
 	"archive/zip"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/go-version"
+	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/pkg/metaproj"
 )
 
@@ -57,22 +59,22 @@ func writeTestSdkZip(t *testing.T, files map[string]os.FileMode) string {
 	return zipPath
 }
 
-// Only the files that image builds and web client deployments use are extracted, and the
+// Only the files that image builds and web client deployments use are extracted, the ignore file of
+// Dockerfile.server as the package Dockerfile's, and the
 // binaries stay executable.
 func TestExtractSdkReleaseFiles(t *testing.T) {
 	zipPath := writeTestSdkZip(t, map[string]os.FileMode{
-		"MetaplaySDK/version.yaml":                            0o644,
-		"MetaplaySDK/Dockerfile.server-packages":              0o644,
-		"MetaplaySDK/Dockerfile.server-packages.dockerignore": 0o644,
-		"MetaplaySDK/entrypoint/output/entrypoint":            0o755,
-		"MetaplaySDK/ToyBox/output/toybox":                    0o755,
-		"MetaplaySDK/WebClientPresets/blazor.yaml":            0o644,
-		"MetaplaySDK/Dockerfile.server":                       0o644,
-		"MetaplaySDK/Dockerfile.server.dockerignore":          0o644,
-		"MetaplaySDK/PrebuiltDashboard/index.html":            0o644,
-		"MetaplaySDK/Backend/Cloud/Cloud.csproj":              0o644,
-		"MetaplaySDK/entrypoint/main.go":                      0o644,
-		"MetaplaySDK/Dockerfile.server-packages.extra":        0o644,
+		"MetaplaySDK/version.yaml":                     0o644,
+		"MetaplaySDK/Dockerfile.server-packages":       0o644,
+		"MetaplaySDK/entrypoint/output/entrypoint":     0o755,
+		"MetaplaySDK/ToyBox/output/toybox":             0o755,
+		"MetaplaySDK/WebClientPresets/blazor.yaml":     0o644,
+		"MetaplaySDK/Dockerfile.server":                0o644,
+		"MetaplaySDK/Dockerfile.server.dockerignore":   0o644,
+		"MetaplaySDK/PrebuiltDashboard/index.html":     0o644,
+		"MetaplaySDK/Backend/Cloud/Cloud.csproj":       0o644,
+		"MetaplaySDK/entrypoint/main.go":               0o644,
+		"MetaplaySDK/Dockerfile.server-packages.extra": 0o644,
 		"README.md": 0o644,
 		"Samples/HelloWorld/metaplay-project.yaml":   0o644,
 		"MetaplaySDK/WebClientPresetsOther/foo.yaml": 0o644,
@@ -121,6 +123,45 @@ func TestExtractSdkReleaseFiles_NoDockerfile(t *testing.T) {
 	zipPath := writeTestSdkZip(t, map[string]os.FileMode{"MetaplaySDK/version.yaml": 0o644, "MetaplaySDK/Dockerfile.server": 0o644})
 	if err := extractSdkReleaseFiles(zipPath, t.TempDir()); err == nil || !strings.Contains(err.Error(), "no MetaplaySDK/Dockerfile.server-packages") {
 		t.Errorf("extractSdkReleaseFiles() = %v, want the error about the missing Dockerfile.server-packages", err)
+	}
+}
+
+// The CLI builds the images of SDK releases with the image build contract it knows, and tells which
+// side to update for the others.
+func TestCheckPackageImageContract(t *testing.T) {
+	testCases := []struct {
+		name     string
+		contract string // the version.yaml line, empty for none
+		wantErr  string
+	}{
+		{name: "this contract", contract: fmt.Sprintf("packageImageContract: %d", packageImageContract)},
+		{name: "no contract", wantErr: "have no packageImageContract"},
+		{name: "newer contract", contract: fmt.Sprintf("packageImageContract: %d", packageImageContract+1), wantErr: "Update the Metaplay CLI"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			content := strings.Replace(testVersionYaml, "%s", "40.0.0", 1) + tc.contract + "\n"
+			if err := os.WriteFile(filepath.Join(dir, "version.yaml"), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			err := checkPackageImageContract(dir)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Errorf("checkPackageImageContract() = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("checkPackageImageContract() = nil, want an error containing %q", tc.wantErr)
+			}
+			if cliErr, ok := clierrors.AsCLIError(err); ok {
+				err = fmt.Errorf("%s %s", cliErr.Error(), cliErr.Suggestion)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("checkPackageImageContract() = %v, want an error containing %q", err, tc.wantErr)
+			}
+		})
 	}
 }
 

@@ -35,12 +35,17 @@ const sdkFilesEnvVar = "METAPLAYCLI_SDK_FILES"
 // The Dockerfile of a project on the SDK's NuGet packages, in the SDK release's files.
 const sdkPackagesDockerfile = "Dockerfile.server-packages"
 
+// The version of the contract with sdkPackagesDockerfile that this CLI builds images by: what it
+// passes to the build and expects of the images. An SDK release names its version with
+// packageImageContract in version.yaml.
+const packageImageContract = 1
+
 // The files of an SDK release's MetaplaySDK directory that a project on the SDK's NuGet packages
 // builds its server images and deploys its web clients with. A path ending in '/' is a directory.
 var sdkReleaseFiles = []string{
 	"version.yaml",
 	sdkPackagesDockerfile,
-	sdkPackagesDockerfile + ".dockerignore",
+	"Dockerfile.server.dockerignore",
 	"entrypoint/output/",
 	"ToyBox/output/",
 	"WebClientPresets/",
@@ -147,6 +152,33 @@ func sdkReleaseFilesDir(ctx context.Context, sdkVersion *version.Version) (strin
 	return dir, nil
 }
 
+// checkPackageImageContract checks that this CLI knows the image build contract of the SDK release
+// files in dir.
+func checkPackageImageContract(dir string) error {
+	metadata, err := metaproj.LoadSdkVersionMetadata(dir)
+	if err != nil {
+		return clierrors.Wrapf(err, "Failed to read the SDK files in %s", dir)
+	}
+	switch {
+	case metadata.PackageImageContract == packageImageContract:
+		return nil
+	case metadata.PackageImageContract == 0:
+		return clierrors.Newf("The SDK files in %s have no packageImageContract in version.yaml, so they cannot build the server image of a project on the SDK's NuGet packages", dir)
+	case metadata.PackageImageContract > packageImageContract:
+		return clierrors.Newf("SDK %s builds server images by version %d of the image build contract, which this CLI does not know (it knows version %d)", metadata.SdkVersion, metadata.PackageImageContract, packageImageContract).
+			WithSuggestion("Update the Metaplay CLI")
+	default:
+		return clierrors.Newf("SDK %s builds server images by version %d of the image build contract, which this CLI no longer supports (it supports version %d)", metadata.SdkVersion, metadata.PackageImageContract, packageImageContract).
+			WithSuggestion("Update the project's Metaplay SDK with 'metaplay update sdk'")
+	}
+}
+
+// The release files that are extracted under another name. The package build ignores the same files
+// as Dockerfile.server, by BuildKit's ignore file of the Dockerfile it builds with.
+var sdkReleaseFileTargets = map[string]string{
+	"Dockerfile.server.dockerignore": sdkPackagesDockerfile + ".dockerignore",
+}
+
 // extractSdkReleaseFiles extracts the sdkReleaseFiles of an SDK release archive's MetaplaySDK
 // directory into targetDir.
 func extractSdkReleaseFiles(zipPath, targetDir string) error {
@@ -164,7 +196,11 @@ func extractSdkReleaseFiles(zipPath, targetDir string) error {
 		if !fs.ValidPath(name) {
 			return fmt.Errorf("invalid path in the SDK archive: %s", file.Name)
 		}
-		if err := extractZipFile(file, filepath.Join(targetDir, filepath.FromSlash(name))); err != nil {
+		target := name
+		if renamed, ok := sdkReleaseFileTargets[name]; ok {
+			target = renamed
+		}
+		if err := extractZipFile(file, filepath.Join(targetDir, filepath.FromSlash(target))); err != nil {
 			return err
 		}
 	}

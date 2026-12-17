@@ -5,19 +5,24 @@
 package metaproj
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/hashicorp/go-version"
 )
 
-// A project has exactly one of sdkRootDir and sdkVersion, and sdkVersion is a package version.
+// A project has exactly one of sdkRootDir and sdkVersion, and sdkVersion is a package version. A
+// project on the packages builds its server image from its root, with its backend and shared code in it.
 func TestValidateProjectConfig_SdkFields(t *testing.T) {
 	testCases := []struct {
-		name       string
-		sdkRootDir string
-		sdkVersion string
-		wantErr    string // empty: no error about the SDK fields
+		name          string
+		sdkRootDir    string
+		sdkVersion    string
+		buildRootDir  string // default "."
+		sharedCodeDir string
+		wantErr       string // empty: no error about the SDK fields
 	}{
 		{name: "sources", sdkRootDir: "MetaplaySDK"},
 		{name: "packages", sdkVersion: "40.0.0"},
@@ -25,18 +30,31 @@ func TestValidateProjectConfig_SdkFields(t *testing.T) {
 		{name: "both", sdkRootDir: "MetaplaySDK", sdkVersion: "40.0.0", wantErr: "both 'sdkRootDir' and 'sdkVersion' are set"},
 		{name: "neither", wantErr: "required field 'sdkRootDir' or 'sdkVersion' is missing"},
 		{name: "major only", sdkVersion: "40", wantErr: "invalid sdkVersion"},
+		{name: "sources above the project", sdkRootDir: "../../MetaplaySDK", buildRootDir: "../..", sharedCodeDir: "../Shared"},
+		{name: "packages with a build root above the project", sdkVersion: "40.0.0", buildRootDir: "../..", wantErr: "buildRootDir ('../..') must be '.'"},
+		{name: "packages with shared code above the project", sdkVersion: "40.0.0", sharedCodeDir: "../Shared", wantErr: "field 'sharedCodeDir' ('../Shared') must be inside the project root"},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			config := &ProjectConfig{ProjectHumanID: "test-project", BuildRootDir: ".", SdkRootDir: tc.sdkRootDir}
+			buildRootDir := tc.buildRootDir
+			if buildRootDir == "" {
+				buildRootDir = "."
+			}
+			config := &ProjectConfig{ProjectHumanID: "test-project", BuildRootDir: buildRootDir, SdkRootDir: tc.sdkRootDir, SharedCodeDir: tc.sharedCodeDir}
 			if tc.sdkVersion != "" {
 				config.SdkVersion = version.Must(version.NewVersion(tc.sdkVersion))
 			}
-			err := ValidateProjectConfig(t.TempDir(), config)
+			// The build root must exist, also above the project directory.
+			projectDir := filepath.Join(t.TempDir(), "a", "b")
+			if err := os.MkdirAll(projectDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			err := ValidateProjectConfig(projectDir, config)
 
 			// The checks after the SDK fields fail on this minimal config: only an error about the SDK
 			// fields is of interest.
-			isSdkFieldError := err != nil && (strings.Contains(err.Error(), "sdkRootDir") || strings.Contains(err.Error(), "sdkVersion"))
+			isSdkFieldError := err != nil && (strings.Contains(err.Error(), "sdkRootDir") || strings.Contains(err.Error(), "sdkVersion") ||
+				strings.Contains(err.Error(), "project root"))
 			if tc.wantErr == "" {
 				if isSdkFieldError {
 					t.Errorf("ValidateProjectConfig() = %v, want no error about the SDK fields", err)
