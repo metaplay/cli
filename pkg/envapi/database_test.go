@@ -585,3 +585,20 @@ func TestOperationStartingRequests_AreRetriedAfter429(t *testing.T) {
 		t.Fatalf("expected 2 requests, got %d", got)
 	}
 }
+
+func TestDatabaseCapabilitiesPreservesPrefixAndUsesOneUserRequest(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != "GET" || r.URL.RequestURI() != "/custom/tenant/v1/test-env/databases/capabilities" || r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Errorf("unexpected request %s %s or missing credential", r.Method, r.URL.RequestURI())
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"shards":[],"future":true}`)
+	}))
+	defer server.Close()
+	result, err := newTestTargetEnvironment(server.URL + "/custom").GetDatabaseCapabilities()
+	if err != nil || result.Shards == nil || calls.Load() != 1 {
+		t.Fatalf("expected one successful read, calls=%d, error=%v", calls.Load(), err)
+	}
+}
