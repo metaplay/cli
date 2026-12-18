@@ -33,17 +33,19 @@ func newTestTargetEnvironment(baseURL string) *TargetEnvironment {
 
 // recordingHandler records the request received and returns the configured response.
 type recordingHandler struct {
-	method     string
-	path       string
-	rawQuery   string
-	body       []byte
-	statusCode int
-	response   string
+	method      string
+	contentType string
+	path        string
+	rawQuery    string
+	body        []byte
+	statusCode  int
+	response    string
 }
 
 func (h *recordingHandler) handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.method = r.Method
+		h.contentType = r.Header.Get("Content-Type")
 		h.path = r.URL.Path
 		h.rawQuery = r.URL.RawQuery
 		body, _ := io.ReadAll(r.Body)
@@ -308,6 +310,9 @@ func TestCreateDatabaseSnapshot_SendsBody(t *testing.T) {
 	op, err := newTestTargetEnvironment(server.URL).CreateDatabaseSnapshot(req)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+	if h.contentType != "application/json" {
+		t.Errorf("expected JSON content type, got %q", h.contentType)
 	}
 	if h.method != http.MethodPost {
 		t.Errorf("expected POST, got %s", h.method)

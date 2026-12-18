@@ -123,7 +123,7 @@ func TestWebClientEndpoints_HoldsOnlyWhatTheEnvironmentReports(t *testing.T) {
 
 	data, err = webClientEndpoints(&envapi.Deployment{
 		ServerHostname:       "game.example.com",
-		ServerTLSCert:        "arn:aws:acm:eu-west-1:123:certificate/abc",
+		ServerTLS:            true,
 		ServerWebSocketPorts: []int{9380},
 		CdnS3Fqdn:            "nimbly-assets.p1.metaplay.io",
 		PublicWebApiURL:      "https://api.example.com",

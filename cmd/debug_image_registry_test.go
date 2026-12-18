@@ -178,7 +178,7 @@ func TestFormatImageRegistryProbe_NamesTheRepositoryAFailingOlderPathNames(t *te
 	probe := probedFromStack(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
-		case strings.HasSuffix(r.URL.Path, "/registry"):
+		case strings.HasSuffix(r.URL.Path, "/capabilities"), strings.HasSuffix(r.URL.Path, "/registry"):
 			http.NotFound(w, r)
 		case strings.HasSuffix(r.URL.Path, "/aws"):
 			http.Error(w, `{"error":"refused"}`, http.StatusForbidden)

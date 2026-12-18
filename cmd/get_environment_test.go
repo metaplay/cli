@@ -48,12 +48,13 @@ func TestEnvironmentCommandProcess(t *testing.T) {
 }
 
 const (
-	liveProject = "11111111-1111-4111-8111-111111111111"
-	liveEnv     = "22222222-2222-4222-8222-222222222222"
-	statusPath  = "/api/cli/v1/projects/" + liveProject + "/environment-status"
-	inspectPath = "/api/cli/v1/environments/" + liveEnv
-	stackPath   = "/v0/deployments/blue-game-dev"
-	liveRow     = `{"projectUuid":"` + liveProject + `","projectId":"blue-game","environmentUuid":"` + liveEnv + `",
+	liveProject   = "11111111-1111-4111-8111-111111111111"
+	liveEnv       = "22222222-2222-4222-8222-222222222222"
+	statusPath    = "/api/cli/v1/projects/" + liveProject + "/environment-status"
+	inspectPath   = "/api/cli/v1/environments/" + liveEnv
+	discoveryPath = "/tenant/v1/blue-game-dev/capabilities"
+	stackPath     = "/v0/deployments/blue-game-dev"
+	liveRow       = `{"projectUuid":"` + liveProject + `","projectId":"blue-game","environmentUuid":"` + liveEnv + `",
  "environmentId":"blue-game-dev","name":"Dev","family":"development","size":"small","stackDomain":"test.example",
  "hostingType":"metaplay-hosted","environmentType":"development","lifecycle":"active","portalUrl":"https://example.com/env",
  "infrastructure":{"status":"ready"},"deployment":{"status":"absent"},
@@ -62,7 +63,7 @@ const (
  "environments":[` + liveRow + `],"createEnvironment":{"available":true},
  "creationOptions":[{"optionId":"small-option","source":"soldItem","family":"development","size":"small","availableCount":2,"blockers":[]}]}`
 	stackDetails = `{"deployment":{"admin_hostname":"admin.example","server_hostname":"game.example","server_ports":[9339],"aws_region":"eu-west-1"},
- "observability":{"loki_password":"private-value"},"format":"legacy"}`
+ "oauth2_client":{"client_secret":"private-value"},"observability":{"loki_password":"private-value","prometheus_password":"private-value"},"format":"legacy"}`
 )
 
 type commandFixture struct {
@@ -101,7 +102,11 @@ func runEnvironmentCommand(t *testing.T, args string, replies map[string]command
 	mu.Lock()
 	defer mu.Unlock()
 	for path := range replies {
-		if calls[path] != 1 {
+		want := 1
+		if _, kube := replies["/v0/credentials/blue-game-dev/k8s"]; kube && path == discoveryPath {
+			want++ // Both deployment details and kube credentials negotiate their route.
+		}
+		if calls[path] != want {
 			t.Errorf("%s requested %d times", path, calls[path])
 		}
 	}
@@ -153,9 +158,12 @@ func TestGetEnvironment(t *testing.T) {
 		{"overview", "env --project-uuid " + liveProject, map[string]commandFixture{statusPath: {200, liveOverview}}, 0, []string{`"environments":[`, liveEnv, `"status":"absent"`}},
 		{"available", "environment --available --project-uuid " + liveProject, map[string]commandFixture{statusPath: {200, liveOverview}}, 0, []string{`"optionId":"small-option"`, `"availableCount":2`}},
 		{"inspect", "env " + liveEnv, map[string]commandFixture{inspectPath: {200, liveRow}}, 0, []string{liveEnv, liveProject, `"partial":false`}},
-		{"details", "environment " + liveEnv + " --details", map[string]commandFixture{inspectPath: {200, liveRow}, stackPath: {200, stackDetails}}, 0, []string{`"serverPorts":[9339]`, "game.example", `"partial":false`}},
-		{"redirected stack", "env " + liveEnv + " --details", map[string]commandFixture{inspectPath: {200, liveRow}, stackPath: {302, ""}}, 0, []string{`"partial":true`, `"reason":"unavailable"`}},
-		{"restricted stack", "env " + liveEnv + " --details", map[string]commandFixture{inspectPath: {200, liveRow}, stackPath: {403, "private-value"}}, 0, []string{`"partial":true`, `"reason":"restricted"`, liveEnv}},
+		{"details", "environment " + liveEnv + " --details", map[string]commandFixture{inspectPath: {200, liveRow}, discoveryPath: {404, ""}, stackPath: {200, stackDetails}}, 0, []string{`"serverPorts":[9339]`, "game.example", `"partial":false`}},
+		{"v1 details", "env " + liveEnv + " --details", map[string]commandFixture{inspectPath: {200, liveRow}, discoveryPath: {200, `{"capabilities":{"tenantDeployment":["v1"]}}`}, "/tenant/v1/blue-game-dev/deployment": {200, `{"serverHostname":"game.example","serverPorts":[9339]}`}}, 0, []string{"game.example", `"partial":false`}},
+		{"v1 failed", "env " + liveEnv + " --details", map[string]commandFixture{inspectPath: {200, liveRow}, discoveryPath: {200, `{"capabilities":{"tenantDeployment":["v1"]}}`}, "/tenant/v1/blue-game-dev/deployment": {404, "private-value"}}, 0, []string{`"partial":true`}},
+		{"redirected stack", "env " + liveEnv + " --details", map[string]commandFixture{inspectPath: {200, liveRow}, discoveryPath: {404, ""}, stackPath: {302, ""}}, 0, []string{`"partial":true`, `"reason":"unavailable"`}},
+		{"restricted discovery", "env " + liveEnv + " --details", map[string]commandFixture{inspectPath: {200, liveRow}, discoveryPath: {403, "private-value"}}, 0, []string{`"partial":true`, `"reason":"restricted"`, liveEnv}},
+		{"restricted stack", "env " + liveEnv + " --details", map[string]commandFixture{inspectPath: {200, liveRow}, discoveryPath: {404, ""}, stackPath: {403, "private-value"}}, 0, []string{`"partial":true`, `"reason":"restricted"`, liveEnv}},
 		{"forbidden", "env " + liveEnv, map[string]commandFixture{inspectPath: {403, `{"code":"FORBIDDEN","message":"private-value","supportUrl":"https://untrusted.example/private-value"}`}}, 1, []string{`"code":"FORBIDDEN"`, `"status":403`}},
 		{"unsupported", "env " + liveEnv, map[string]commandFixture{inspectPath: {404, "private-value"}}, 1, []string{`"code":"PORTAL_ERROR"`}},
 		{"bad target", "env dev other", nil, 2, []string{`"code":"INVALID_ARGUMENT"`}},
@@ -214,17 +222,26 @@ func TestLegacyEnvironmentInfo(t *testing.T) {
 	replies := map[string]commandFixture{
 		"/api/cli/v1/environments?environmentId=blue-game-dev":                          {200, lookup},
 		"/api/cli/v1/environments?environmentId=blue-game-dev&stackDomain=test.example": {200, lookup},
-		stackPath:                           {200, stackDetails},
+		discoveryPath: {404, ""}, stackPath: {200, stackDetails},
 		"/v0/credentials/blue-game-dev/k8s": {403, `{"error":"unavailable"}`},
 	}
 	for _, name := range []string{"env-info", "environment-info"} {
 		t.Run(name, func(t *testing.T) {
 			output := runEnvironmentCommand(t, name+" blue-game-dev --format=json", replies, 0, false)
 			var got map[string]json.RawMessage
-			if json.Unmarshal([]byte(output), &got) != nil || len(got) != 5 || string(got["format"]) != `"legacy"` || !bytes.Contains(got["deployment"], []byte(`"server_hostname"`)) || !bytes.Contains(got["observability"], []byte(`"loki_endpoint"`)) {
+			if json.Unmarshal([]byte(output), &got) != nil || len(got) != 3 || strings.Contains(output, "private-value") || !bytes.Contains(got["deployment"], []byte(`"server_hostname"`)) || !bytes.Contains(got["observability"], []byte(`"loki_endpoint"`)) {
 				t.Fatalf("unexpected legacy shape: %s", output)
 			}
 		})
+	}
+
+	legacy := runEnvironmentCommand(t, "environment-info blue-game-dev --format=json", replies, 0, false)
+	delete(replies, stackPath)
+	replies[discoveryPath] = commandFixture{200, `{"capabilities":{"tenantDeployment":["v1"]}}`}
+	replies["/tenant/v1/blue-game-dev/deployment"] = commandFixture{200, `{"adminHostname":"admin.example","serverHostname":"game.example","serverPorts":[9339],"awsRegion":"eu-west-1"}`}
+	current := runEnvironmentCommand(t, "environment-info blue-game-dev --format=json", replies, 0, false)
+	if current != legacy {
+		t.Fatalf("public output differs across versions: %s vs %s", current, legacy)
 	}
 
 	text := runEnvironmentCommand(t, "environment-info blue-game-dev", replies, 0, false)

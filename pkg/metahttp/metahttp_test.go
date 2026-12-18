@@ -305,3 +305,31 @@ func TestRequest_ReportsWhetherTheServerMayHaveActed(t *testing.T) {
 		})
 	}
 }
+
+func TestSensitiveResponsesStayOutOfErrorsAndLogs(t *testing.T) {
+	var logged bytes.Buffer
+	previous := log.Logger
+	log.Logger = zerolog.New(&logged)
+	t.Cleanup(func() { log.Logger = previous })
+	for _, status := range []int{200, 403, 502} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			if status == 403 {
+				_, _ = w.Write([]byte(`{"error":"secret-value"}`))
+			} else {
+				_, _ = w.Write([]byte("secret-value"))
+			}
+		}))
+		_, err := Get[map[string]string](newTestClient(server.URL).WithSensitiveResponse(), "/secret")
+		server.Close()
+		if err == nil || strings.Contains(err.Error(), "secret-value") || strings.Contains(logged.String(), "secret-value") {
+			t.Fatal("sensitive response leaked or succeeded")
+		}
+		if status != 200 {
+			httpErr, ok := errors.AsType[*HTTPError](err)
+			if !ok || httpErr.StatusCode != status || len(httpErr.Body) > 0 || httpErr.Message != "" {
+				t.Fatal("expected only HTTP status and request metadata")
+			}
+		}
+	}
+}

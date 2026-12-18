@@ -5,6 +5,7 @@
 package metahttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,9 +27,10 @@ import (
 
 // Wrapper object for accessing an environment within a target stack.
 type Client struct {
-	TokenSet *auth.TokenSet // Tokens to use to access the environment.
-	BaseURL  string         // Base URL of the target API (e.g. 'https://api.metaplay.io')
-	Resty    *resty.Client  // Resty client with authorization header configured.
+	sensitiveResponse bool
+	TokenSet          *auth.TokenSet // Tokens to use to access the environment.
+	BaseURL           string         // Base URL of the target API (e.g. 'https://api.metaplay.io')
+	Resty             *resty.Client  // Resty client with authorization header configured.
 }
 
 // HTTPError is returned by Request (and its Get/Post/Put/Delete helpers) when
@@ -117,6 +119,13 @@ func NewJSONClient(tokenSet *auth.TokenSet, baseURL string) *Client {
 		BaseURL:  baseURL,
 		Resty:    restyClient,
 	}
+}
+
+// WithSensitiveResponse prevents response bodies from reaching logs or errors.
+func (c *Client) WithSensitiveResponse() *Client {
+	clone := *c
+	clone.sensitiveResponse = true
+	return &clone
 }
 
 // WithRepeatableRetries returns a copy of the client that uses
@@ -247,12 +256,17 @@ func Request[TResponse any](c *Client, method string, url string, body any, cont
 // Debug rather than Error: the CLI recovers from them, so a failed-request line
 // would only be noise.
 func RequestExpecting[TResponse any](c *Client, method string, url string, body any, contentType string, expectedStatuses ...int) (TResponse, error) {
+	return RequestExpectingContext[TResponse](context.Background(), c, method, url, body, contentType, expectedStatuses...)
+}
+
+// RequestExpectingContext bounds the entire request, including retries, by ctx.
+func RequestExpectingContext[TResponse any](ctx context.Context, c *Client, method string, url string, body any, contentType string, expectedStatuses ...int) (TResponse, error) {
 	var result TResponse
 
 	// Perform the request
 	var response *resty.Response
 	var err error
-	request := c.Resty.R()
+	request := c.Resty.R().SetContext(ctx)
 
 	if contentType != "" {
 		request.SetHeader("Content-Type", contentType)
@@ -303,6 +317,9 @@ func RequestExpecting[TResponse any](c *Client, method string, url string, body 
 	// Check response status code
 	if response.StatusCode() < http.StatusOK || response.StatusCode() >= http.StatusMultipleChoices {
 		errorBody := response.Body()
+		if c.sensitiveResponse {
+			errorBody = nil
+		}
 		requestURL := fmt.Sprintf("%s%s", c.BaseURL, url)
 		parsedMessage, structured := parseHTTPErrorMessage(errorBody)
 
@@ -315,7 +332,7 @@ func RequestExpecting[TResponse any](c *Client, method string, url string, body 
 		// is the raw log, so keep it at Error level. An expected status is
 		// not a failure, so it stays at Debug whatever its body looks like.
 		rawLogLine := fmt.Sprintf("Request failed with status code %d (%s %s): %s", response.StatusCode(), method, requestURL, string(errorBody))
-		if structured || slices.Contains(expectedStatuses, response.StatusCode()) {
+		if c.sensitiveResponse || structured || slices.Contains(expectedStatuses, response.StatusCode()) {
 			log.Debug().Msg(rawLogLine)
 		} else {
 			log.Error().Msg(rawLogLine)
@@ -346,6 +363,9 @@ func RequestExpecting[TResponse any](c *Client, method string, url string, body 
 		} else {
 			err = json.Unmarshal(rawBody, &result)
 			if err != nil {
+				if c.sensitiveResponse {
+					return *new(TResponse), fmt.Errorf("invalid JSON response from %s", url)
+				}
 				log.Error().Msgf("Failed to unmarshal response: %v, raw body: %s", err, rawBody)
 				return result, err
 			}

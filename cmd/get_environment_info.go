@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/pkg/envapi"
 	"github.com/metaplay/cli/pkg/kubeutil"
 	"github.com/metaplay/cli/pkg/portalapi"
@@ -40,7 +41,7 @@ func init() {
 			Get information about the target environment.
 
 			By default, displays the most relevant information in a human-readable text format.
-			Use --format=json to get the complete environment information in JSON format.
+			Use --format=json to get public environment details in JSON format.
 
 			{Arguments}
 
@@ -52,7 +53,7 @@ func init() {
 			# Show relevant environment information in text format (default)
 			metaplay get environment-info nimbly
 
-			# Show complete environment information in JSON format
+			# Show public environment details in JSON format
 			metaplay get environment-info nimbly --format=json
 		`),
 	}
@@ -101,7 +102,7 @@ func (o *getEnvironmentInfoOpts) Run(cmd *cobra.Command) error {
 	// Fetch the information from the environment via StackAPI.
 	envInfo, err := targetEnv.GetDetails()
 	if err != nil {
-		return err
+		return clierrors.Wrap(err, "Failed to read environment details")
 	}
 
 	// Get Kubernetes client to fetch database information
@@ -147,7 +148,7 @@ func (o *getEnvironmentInfoOpts) Run(cmd *cobra.Command) error {
 
 	// Output based on format
 	if o.flagFormat == "json" {
-		// Pretty-print as JSON for full details
+		// Print the same public fields on all supported stacks.
 		envInfoJSON, err := json.MarshalIndent(envInfo, "", "  ")
 		if err != nil {
 			return err
