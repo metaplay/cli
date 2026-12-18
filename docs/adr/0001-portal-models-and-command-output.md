@@ -36,3 +36,7 @@ The explicit mapping adds code and tests. A new Portal field appears in
 command output only when the command adopts it. The client must track UUID
 presence because a missing UUID and an explicit all-zero UUID decode to
 the same Go value.
+
+[ADR 0005](0005-environment-user-contract.md) applies the same snapshot
+discipline to direct environment requests. The two API documents are
+generated and reviewed independently.

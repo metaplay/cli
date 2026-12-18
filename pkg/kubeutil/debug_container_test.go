@@ -20,6 +20,10 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/remotecommand"
 	utilexec "k8s.io/client-go/util/exec"
 )
@@ -408,4 +412,48 @@ func expandLikeKubernetes(command []string, env []corev1.EnvVar) []string {
 		expanded[i] = out.String()
 	}
 	return expanded
+}
+
+// The debug container is added with a patch of the ephemeralcontainers subresource, not an
+// update that conflicts with concurrent changes to the pod. Earlier debug containers keep their order.
+func TestAddEphemeralContainerPatchesSubresource(t *testing.T) {
+	ctx := context.Background()
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "service-0", Namespace: "ns"},
+		Spec: corev1.PodSpec{
+			Containers:          []corev1.Container{{Name: "shard-server", Image: "game:1"}},
+			EphemeralContainers: []corev1.EphemeralContainer{{EphemeralContainerCommon: corev1.EphemeralContainerCommon{Name: "debugger-old", Image: "dbg"}}},
+		},
+	}
+	client := fake.NewClientset(pod)
+
+	container := corev1.EphemeralContainer{EphemeralContainerCommon: corev1.EphemeralContainerCommon{Name: "debugger-new", Image: "dbg"}}
+	if err := addEphemeralContainer(ctx, client.CoreV1().Pods("ns"), pod, container); err != nil {
+		t.Fatalf("addEphemeralContainer: %v", err)
+	}
+
+	var patch k8stesting.PatchAction
+	for _, action := range client.Actions() {
+		if p, ok := action.(k8stesting.PatchAction); ok {
+			patch = p
+		}
+	}
+	if patch == nil {
+		t.Fatal("want a patch of the pod, got none")
+	}
+	if patch.GetSubresource() != "ephemeralcontainers" || patch.GetPatchType() != types.StrategicMergePatchType {
+		t.Errorf("patch of %q with %q, want a strategic merge patch of 'ephemeralcontainers'", patch.GetSubresource(), patch.GetPatchType())
+	}
+
+	got, err := client.CoreV1().Pods("ns").Get(ctx, "service-0", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, c := range got.Spec.EphemeralContainers {
+		names = append(names, c.Name)
+	}
+	if !slices.Equal(names, []string{"debugger-old", "debugger-new"}) {
+		t.Errorf("ephemeral containers = %v, want [debugger-old debugger-new]", names)
+	}
 }

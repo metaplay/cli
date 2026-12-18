@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/metaplay/cli/internal/tenantapi"
 	"github.com/metaplay/cli/pkg/metahttp"
 )
 
@@ -41,30 +42,10 @@ const (
 	DatabaseOperationStatusFailed     = "failed"
 )
 
-// DatabaseCapabilitiesResponse is the response from the capabilities endpoint.
-// For environments where database operations are not supported (no dedicated
-// database, unknown provider, etc.) the Shards slice is empty with HTTP 200.
-type DatabaseCapabilitiesResponse struct {
-	Shards []DatabaseShardCapabilities `json:"shards"`
-}
-
-// DatabaseShardCapabilities describes what operations are supported on a single shard.
-type DatabaseShardCapabilities struct {
-	ShardIndex         int                     `json:"shardIndex"`
-	ClusterID          string                  `json:"clusterId"`
-	Provider           string                  `json:"provider"`
-	SupportsSnapshots  bool                    `json:"supportsSnapshots"`
-	SupportsRollback   bool                    `json:"supportsRollback"`
-	MaxManualSnapshots int                     `json:"maxManualSnapshots"`
-	RollbackWindow     *DatabaseRollbackWindow `json:"rollbackWindow,omitempty"`
-}
-
-// DatabaseRollbackWindow is the inclusive time range within which a point-in-time
-// rollback target can be selected.
-type DatabaseRollbackWindow struct {
-	EarliestTime time.Time `json:"earliestTime"`
-	LatestTime   time.Time `json:"latestTime"`
-}
+// Keep the names exposed to commands independent of the generated package.
+type DatabaseCapabilitiesResponse = tenantapi.DatabaseCapabilitiesResponse
+type DatabaseShardCapabilities = tenantapi.DatabaseShardCapabilities
+type DatabaseRollbackWindow = tenantapi.DatabaseRollbackWindow
 
 // DatabaseInfoResponse is the response from the database info endpoint.
 type DatabaseInfoResponse struct {
@@ -153,8 +134,13 @@ type ListDatabaseSnapshotsOptions struct {
 // database operations API. An environment without dedicated database support returns
 // an empty Shards slice (no error).
 func (target *TargetEnvironment) GetDatabaseCapabilities() (*DatabaseCapabilitiesResponse, error) {
-	path := fmt.Sprintf("/tenant/v1/%s/databases/capabilities", target.HumanID)
-	resp, err := metahttp.Get[DatabaseCapabilitiesResponse](target.StackApiClient, path)
+	// Generate the relative request only. The existing transport owns the base
+	// URL (including its ingress prefix), authentication and error handling.
+	req, err := tenantapi.NewGetDatabaseCapabilitiesRequest("/", target.HumanID)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := metahttp.Request[DatabaseCapabilitiesResponse](target.StackApiClient, req.Method, req.URL.RequestURI(), nil, "")
 	if err != nil {
 		return nil, err
 	}
