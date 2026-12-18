@@ -66,13 +66,14 @@ func TestEmbedded_SubSkillsLoaded(t *testing.T) {
 		t.Fatal("metaplay-devops not found")
 	}
 	wantDevopsSubSkills := map[string]bool{
-		"main":             true,
-		"deploy-server":    true,
-		"diagnose-server":  true,
-		"view-logs":        true,
-		"cpu-profiling":    true,
-		"memory-profiling": true,
-		"secrets":          true,
+		"main":                    true,
+		"deploy-server":           true,
+		"diagnose-server":         true,
+		"view-logs":               true,
+		"cpu-profiling":           true,
+		"memory-profiling":        true,
+		"secrets":                 true,
+		"gameconfig-localization": true,
 	}
 	for subSkillID := range wantDevopsSubSkills {
 		if _, ok := devops.SubSkills[subSkillID]; !ok {

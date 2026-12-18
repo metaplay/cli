@@ -172,7 +172,7 @@ func (o *databaseExportArchiveOpts) Run(cmd *cobra.Command) error {
 
 	// The archive is written to the output path only at the end. Find a path it cannot be written
 	// to before the export, not after it.
-	if err := checkOutputPath(o.argOutputFile); err != nil {
+	if err := checkOutputPath(o.argOutputFile, "database.mdb"); err != nil {
 		return err
 	}
 	// The archive is renamed into place, which would replace a symlink instead of writing to the
@@ -316,36 +316,6 @@ func (o *databaseExportArchiveOpts) addExportTasks(ctx context.Context, runner *
 		}
 		return nil
 	})
-}
-
-// checkOutputPath checks that the archive can be written to path: that it is not a directory, and
-// that an existing file can be opened for writing. Whether a new file can be created in the
-// directory shows when the temporary directory is created there.
-func checkOutputPath(path string) error {
-	info, err := os.Stat(path)
-	switch {
-	case os.IsNotExist(err):
-		return nil
-	case err != nil:
-		return clierrors.Wrapf(err, "Cannot use %s as the output file", path).
-			WithSuggestion("Give a path to a file that can be written")
-	case info.IsDir():
-		return clierrors.Newf("The output path %s is a directory", path).
-			WithSuggestion("Give a file name, eg, " + filepath.Join(path, "database.mdb"))
-	case !info.Mode().IsRegular():
-		// The archive replaces the file by a rename, which would replace, eg, a device
-		return clierrors.Newf("The output path %s is not a regular file", path).
-			WithSuggestion("Give a path to a regular file, or to one that does not exist yet")
-	}
-	file, err := os.OpenFile(path, os.O_WRONLY, 0)
-	if err == nil {
-		err = file.Close()
-	}
-	if err != nil {
-		return clierrors.Wrapf(err, "Cannot write to the output file %s", path).
-			WithSuggestion("Check that the file is writable and not open in another program")
-	}
-	return nil
 }
 
 // mariadbDumpCommand is the shell command of mariadb-dump for the shard's read-only replica with the

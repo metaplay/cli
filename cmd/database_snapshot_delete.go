@@ -123,7 +123,7 @@ func (o *databaseSnapshotDeleteOpts) Run(cmd *cobra.Command) error {
 			fmt.Sprintf("Snapshot: %s\nShard: %d\nCreated: %s",
 				snap.Identifier,
 				snap.ShardIndex,
-				formatDatabaseTime(snap.CreatedAt)),
+				formatTime(snap.CreatedAt)),
 			"Delete this snapshot?",
 		)
 		if err != nil {
