@@ -63,7 +63,11 @@ const (
  "environments":[` + liveRow + `],"createEnvironment":{"available":true},
  "creationOptions":[{"optionId":"small-option","source":"soldItem","family":"development","size":"small","availableCount":2,"blockers":[]}]}`
 	stackDetails = `{"deployment":{"admin_hostname":"admin.example","server_hostname":"game.example","server_ports":[9339],"aws_region":"eu-west-1","s3_bucket_private":"private-bucket"},
- "oauth2_client":{"client_secret":"private-value"},"observability":{"loki_password":"private-value","prometheus_password":"private-value"},"format":"legacy"}`
+ "oauth2_client":{"client_secret":"private-value","additional_scopes":[]},"observability":{"loki_password":"private-value","prometheus_password":"private-value"},"format":"legacy"}`
+	// v1StackDetails is stackDetails as the v1 route serves the same record.
+	v1StackDetails = `{"adminHostname":"admin.example","serverHostname":"game.example","serverPorts":[9339],"awsRegion":"eu-west-1",
+ "s3BucketPrivate":"private-bucket","oauthClientSecret":"private-value","lokiPassword":"private-value","prometheusPassword":"private-value",
+ "format":"legacy","oauthAdditionalScopes":[]}`
 )
 
 type commandFixture struct {
@@ -240,6 +244,15 @@ func TestLegacyEnvironmentInfo(t *testing.T) {
 				}
 			}
 		})
+	}
+
+	// A stack serving the v1 route prints exactly what the legacy route did.
+	legacy := runEnvironmentCommand(t, "environment-info blue-game-dev --format=json", replies, 0, false)
+	delete(replies, stackPath)
+	replies[discoveryPath] = commandFixture{200, `{"capabilities":{"tenantDeployment":["v1"]}}`}
+	replies["/tenant/v1/blue-game-dev/deployment"] = commandFixture{200, v1StackDetails}
+	if current := runEnvironmentCommand(t, "environment-info blue-game-dev --format=json", replies, 0, false); current != legacy {
+		t.Fatalf("output differs across versions:\n%s\nvs\n%s", current, legacy)
 	}
 
 	text := runEnvironmentCommand(t, "environment-info blue-game-dev", replies, 0, false)
