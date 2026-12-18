@@ -43,9 +43,10 @@ func sdkPackagesFeed(sdkVersion *portalapi.SdkVersionInfo) (string, string) {
 }
 
 // latestSdkPackagesVersion returns the version of the latest publish of an SDK release's packages
-// on the feed that has each of them, or nil if there is none. The packages at X.Y.Z are the
-// release's first publish, and at X.Y.Z.R its later ones: a publish that failed part way is
-// published again with the next revision R.
+// on the feed that has each of them, or nil if there is none. nuget.org has a release's packages
+// at X.Y.Z only. NuGet's test gallery gets them again each time the release's tag moves before the
+// release is public, at X.Y.Z.R for the later pushes, and a push that failed part way is pushed
+// again with the next revision R.
 func latestSdkPackagesVersion(ctx context.Context, feedURL string, release *version.Version) (*version.Version, error) {
 	var common map[int64]*version.Version // by revision
 	for _, id := range sdkPackageIDs {

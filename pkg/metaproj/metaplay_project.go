@@ -91,9 +91,10 @@ func (project *MetaplayProject) UsesSdkPackages() bool {
 }
 
 // SdkReleaseOfPackages returns the version of the SDK release whose NuGet packages are at
-// packagesVersion. A package version can never be published again, so a later publish of a
-// release gets a fourth version part, the revision: the packages at X.Y.Z and X.Y.Z.R are of the
-// release X.Y.Z, with the same pre-release label.
+// packagesVersion. NuGet's test gallery never accepts a package version twice, so a later push of a
+// release there gets a fourth version part, the revision: the packages at X.Y.Z and X.Y.Z.R are of
+// the release X.Y.Z, with the same pre-release label. nuget.org has a release's packages at X.Y.Z
+// only.
 func SdkReleaseOfPackages(packagesVersion *version.Version) *version.Version {
 	segments := packagesVersion.Segments()
 	release := fmt.Sprintf("%d.%d.%d", segments[0], segments[1], segments[2])
