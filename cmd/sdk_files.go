@@ -93,8 +93,8 @@ func sdkFilesDir(ctx context.Context, project *metaproj.MetaplayProject) (string
 
 // sdkReleaseFilesDir returns the directory of the release files of an SDK version in the user's
 // cache, downloading the SDK from the portal first if they are not there. The user must be logged
-// in and able to get the SDK from the portal even when its files are cached. The cache keeps the
-// files of only the SDK version downloaded last.
+// in and able to get the SDK from the portal even when its files are cached. The cache drops the
+// files of other SDK versions after a day without use.
 func sdkReleaseFilesDir(ctx context.Context, sdkVersion *version.Version) (string, error) {
 	cacheDir, err := os.UserCacheDir()
 	if err != nil {
@@ -125,6 +125,7 @@ func sdkReleaseFilesDir(ctx context.Context, sdkVersion *version.Version) (strin
 	}
 	if _, err := os.Stat(filepath.Join(dir, "version.yaml")); err == nil {
 		log.Debug().Msgf("Using the cached files of SDK %s in %s", sdkVersion, dir)
+		pruneSdkFilesCache(filesRoot, dir, time.Now())
 		return dir, nil
 	}
 
@@ -154,16 +155,21 @@ func sdkReleaseFilesDir(ctx context.Context, sdkVersion *version.Version) (strin
 			return "", clierrors.Wrapf(err, "Failed to move the files of SDK %s to %s", sdkVersion, dir)
 		}
 	}
-	removeOtherSdkReleaseFiles(filesRoot, dir, time.Now())
+	pruneSdkFilesCache(filesRoot, dir, time.Now())
 	return dir, nil
 }
 
-// A download into the SDK files cache that is older than this was interrupted.
-const sdkFilesDownloadMaxAge = time.Hour
+// The SDK files cache drops the files of an SDK version, and an interrupted download, that no build
+// has used for this long.
+const sdkFilesCacheMaxAge = 24 * time.Hour
 
-// removeOtherSdkReleaseFiles removes from the SDK files cache in filesRoot all but the files in
-// keep, and the downloads in progress, which are in directories that start with a dot.
-func removeOtherSdkReleaseFiles(filesRoot, keep string, now time.Time) {
+// pruneSdkFilesCache marks the files in keep, in the SDK files cache in filesRoot, as used now, by
+// their modification time, and removes the other entries of the cache that no build has used for
+// sdkFilesCacheMaxAge.
+func pruneSdkFilesCache(filesRoot, keep string, now time.Time) {
+	if err := os.Chtimes(keep, now, now); err != nil {
+		log.Debug().Msgf("Failed to mark %s as used in the SDK files cache: %v", keep, err)
+	}
 	entries, err := os.ReadDir(filesRoot)
 	if err != nil {
 		log.Debug().Msgf("Failed to list the SDK files cache %s: %v", filesRoot, err)
@@ -174,11 +180,9 @@ func removeOtherSdkReleaseFiles(filesRoot, keep string, now time.Time) {
 		if path == keep {
 			continue
 		}
-		if strings.HasPrefix(entry.Name(), ".") {
-			info, err := entry.Info()
-			if err != nil || now.Sub(info.ModTime()) < sdkFilesDownloadMaxAge {
-				continue
-			}
+		info, err := entry.Info()
+		if err != nil || now.Sub(info.ModTime()) < sdkFilesCacheMaxAge {
+			continue
 		}
 		if err := os.RemoveAll(path); err != nil {
 			log.Debug().Msgf("Failed to remove %s from the SDK files cache: %v", path, err)

@@ -211,22 +211,30 @@ func TestSdkFilesDir_Override(t *testing.T) {
 	}
 }
 
-// The SDK files cache keeps only the release just downloaded, and the downloads that may still be
-// in progress.
-func TestRemoveOtherSdkReleaseFiles(t *testing.T) {
+// The SDK files cache keeps the files of the SDK version in use, and drops the other entries that
+// no build has used for a day.
+func TestPruneSdkFilesCache(t *testing.T) {
 	filesRoot := t.TempDir()
 	now := time.Now()
-	for _, name := range []string{"40.0.0", "40.0.0-pre1", "39.0.0", ".download-fresh", ".download-stale"} {
-		if err := os.MkdirAll(filepath.Join(filesRoot, name, "entrypoint"), 0o755); err != nil {
+	old := now.Add(-2 * sdkFilesCacheMaxAge)
+	for name, modTime := range map[string]time.Time{
+		"40.0.0":          old,
+		"40.0.0-pre1":     now.Add(-sdkFilesCacheMaxAge / 2),
+		"39.0.0":          old,
+		".download-fresh": now,
+		".download-stale": old,
+	} {
+		dir := filepath.Join(filesRoot, name)
+		if err := os.MkdirAll(filepath.Join(dir, "entrypoint"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(dir, modTime, modTime); err != nil {
 			t.Fatal(err)
 		}
 	}
-	stale := now.Add(-2 * sdkFilesDownloadMaxAge)
-	if err := os.Chtimes(filepath.Join(filesRoot, ".download-stale"), stale, stale); err != nil {
-		t.Fatal(err)
-	}
 
-	removeOtherSdkReleaseFiles(filesRoot, filepath.Join(filesRoot, "40.0.0"), now)
+	keep := filepath.Join(filesRoot, "40.0.0")
+	pruneSdkFilesCache(filesRoot, keep, now)
 
 	entries, err := os.ReadDir(filesRoot)
 	if err != nil {
@@ -236,7 +244,14 @@ func TestRemoveOtherSdkReleaseFiles(t *testing.T) {
 	for _, entry := range entries {
 		got = append(got, entry.Name())
 	}
-	if want := []string{".download-fresh", "40.0.0"}; strings.Join(got, " ") != strings.Join(want, " ") {
+	if want := []string{".download-fresh", "40.0.0", "40.0.0-pre1"}; strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("left in the cache: %v, want %v", got, want)
+	}
+	info, err := os.Stat(keep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now.Sub(info.ModTime()) > time.Minute {
+		t.Errorf("the files in use were last used at %v, want now", info.ModTime())
 	}
 }
