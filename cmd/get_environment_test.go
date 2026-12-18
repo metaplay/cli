@@ -62,7 +62,7 @@ const (
 	liveOverview = `{"projectUuid":"` + liveProject + `","projectId":"blue-game","portalUrl":"https://example.com/project",
  "environments":[` + liveRow + `],"createEnvironment":{"available":true},
  "creationOptions":[{"optionId":"small-option","source":"soldItem","family":"development","size":"small","availableCount":2,"blockers":[]}]}`
-	stackDetails = `{"deployment":{"admin_hostname":"admin.example","server_hostname":"game.example","server_ports":[9339],"aws_region":"eu-west-1"},
+	stackDetails = `{"deployment":{"admin_hostname":"admin.example","server_hostname":"game.example","server_ports":[9339],"aws_region":"eu-west-1","s3_bucket_private":"private-bucket"},
  "oauth2_client":{"client_secret":"private-value"},"observability":{"loki_password":"private-value","prometheus_password":"private-value"},"format":"legacy"}`
 )
 
@@ -229,19 +229,17 @@ func TestLegacyEnvironmentInfo(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			output := runEnvironmentCommand(t, name+" blue-game-dev --format=json", replies, 0, false)
 			var got map[string]json.RawMessage
-			if json.Unmarshal([]byte(output), &got) != nil || len(got) != 3 || strings.Contains(output, "private-value") || !bytes.Contains(got["deployment"], []byte(`"server_hostname"`)) || !bytes.Contains(got["observability"], []byte(`"loki_endpoint"`)) {
+			if json.Unmarshal([]byte(output), &got) != nil || len(got) != 5 || string(got["format"]) != `"legacy"` || !bytes.Contains(got["deployment"], []byte(`"server_hostname"`)) || !bytes.Contains(got["observability"], []byte(`"loki_endpoint"`)) {
 				t.Fatalf("unexpected legacy shape: %s", output)
 			}
+			// The JSON output is the stack's whole record, including what scripts read
+			// to reach the environment's private bucket and observability.
+			for _, field := range []string{`"s3_bucket_private": "private-bucket"`, `"client_secret": "private-value"`, `"loki_password": "private-value"`, `"prometheus_password": "private-value"`} {
+				if !strings.Contains(output, field) {
+					t.Errorf("missing %s in %s", field, output)
+				}
+			}
 		})
-	}
-
-	legacy := runEnvironmentCommand(t, "environment-info blue-game-dev --format=json", replies, 0, false)
-	delete(replies, stackPath)
-	replies[discoveryPath] = commandFixture{200, `{"capabilities":{"tenantDeployment":["v1"]}}`}
-	replies["/tenant/v1/blue-game-dev/deployment"] = commandFixture{200, `{"adminHostname":"admin.example","serverHostname":"game.example","serverPorts":[9339],"awsRegion":"eu-west-1"}`}
-	current := runEnvironmentCommand(t, "environment-info blue-game-dev --format=json", replies, 0, false)
-	if current != legacy {
-		t.Fatalf("public output differs across versions: %s vs %s", current, legacy)
 	}
 
 	text := runEnvironmentCommand(t, "environment-info blue-game-dev", replies, 0, false)

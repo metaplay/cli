@@ -41,7 +41,7 @@ func init() {
 			Get information about the target environment.
 
 			By default, displays the most relevant information in a human-readable text format.
-			Use --format=json to get public environment details in JSON format.
+			Use --format=json to get the complete environment information in JSON format.
 
 			{Arguments}
 
@@ -53,7 +53,7 @@ func init() {
 			# Show relevant environment information in text format (default)
 			metaplay get environment-info nimbly
 
-			# Show public environment details in JSON format
+			# Show complete environment information in JSON format
 			metaplay get environment-info nimbly --format=json
 		`),
 	}
@@ -148,7 +148,7 @@ func (o *getEnvironmentInfoOpts) Run(cmd *cobra.Command) error {
 
 	// Output based on format
 	if o.flagFormat == "json" {
-		// Print the same public fields on all supported stacks.
+		// Pretty-print as JSON for full details
 		envInfoJSON, err := json.MarshalIndent(envInfo, "", "  ")
 		if err != nil {
 			return err
