@@ -2035,7 +2035,30 @@
           "oauthClientId",
           "oauthEmailDomain",
           "serverPorts",
-          "serverTls"
+          "serverTls",
+          "adminTlsCert",
+          "cdnDistributionArn",
+          "cdnDistributionId",
+          "gameserverAdminIamRole",
+          "gameserverIamRole",
+          "gameserverServiceAccount",
+          "s3BucketPrivate",
+          "serverTlsCert",
+          "oauthAuthProvider",
+          "oauthAudience",
+          "oauthClientSecret",
+          "oauthIssuer",
+          "oauthLogoutRedirectUri",
+          "oauthRolesClaim",
+          "oauthRolePrefix",
+          "oauthLocalCallback",
+          "oauthAdditionalScopes",
+          "lokiUsername",
+          "lokiPassword",
+          "prometheusUsername",
+          "prometheusPassword",
+          "format",
+          "type"
         ],
         "properties": {
           "adminHostname": {
@@ -2085,6 +2108,78 @@
           },
           "serverTls": {
             "type": "boolean"
+          },
+          "adminTlsCert": {
+            "type": "string"
+          },
+          "cdnDistributionArn": {
+            "type": "string"
+          },
+          "cdnDistributionId": {
+            "type": "string"
+          },
+          "gameserverAdminIamRole": {
+            "type": "string"
+          },
+          "gameserverIamRole": {
+            "type": "string"
+          },
+          "gameserverServiceAccount": {
+            "type": "string"
+          },
+          "s3BucketPrivate": {
+            "type": "string"
+          },
+          "serverTlsCert": {
+            "type": "string"
+          },
+          "oauthAuthProvider": {
+            "type": "string"
+          },
+          "oauthAudience": {
+            "type": "string"
+          },
+          "oauthClientSecret": {
+            "type": "string"
+          },
+          "oauthIssuer": {
+            "type": "string"
+          },
+          "oauthLogoutRedirectUri": {
+            "type": "string"
+          },
+          "oauthRolesClaim": {
+            "type": "string"
+          },
+          "oauthRolePrefix": {
+            "type": "string"
+          },
+          "oauthLocalCallback": {
+            "type": "string"
+          },
+          "oauthAdditionalScopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lokiUsername": {
+            "type": "string"
+          },
+          "lokiPassword": {
+            "type": "string"
+          },
+          "prometheusUsername": {
+            "type": "string"
+          },
+          "prometheusPassword": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
           }
         }
       },
