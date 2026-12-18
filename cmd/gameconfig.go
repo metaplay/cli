@@ -37,14 +37,13 @@ func addRolloutFlag(cmd *cobra.Command, value *string) {
 		"How connected clients get the published game config: 'next-login' (at their next login) or 'force-reconnect' (disconnect them now)")
 }
 
-// parseRolloutFlag returns whether the --rollout value disconnects the connected clients.
-func parseRolloutFlag(value string) (bool, error) {
+// validateRolloutFlag checks a --rollout flag value and returns a usage error if it is not one of
+// the supported values.
+func validateRolloutFlag(value string) error {
 	switch value {
-	case rolloutNextLogin:
-		return false, nil
-	case rolloutForceReconnect:
-		return true, nil
+	case rolloutNextLogin, rolloutForceReconnect:
+		return nil
 	}
-	return false, clierrors.NewUsageErrorf("Invalid --rollout %q", value).
+	return clierrors.NewUsageErrorf("Invalid --rollout %q", value).
 		WithSuggestion(fmt.Sprintf("Use '%s' or '%s'", rolloutNextLogin, rolloutForceReconnect))
 }

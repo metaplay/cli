@@ -26,8 +26,6 @@ type gameConfigUploadOpts struct {
 	flagPublish     bool
 	flagFormat      string
 	flagRollout     string
-
-	kickClients bool
 }
 
 func init() {
@@ -82,9 +80,7 @@ func (o *gameConfigUploadOpts) Prepare(cmd *cobra.Command, args []string) error 
 	if err := validateFormat(o.flagFormat); err != nil {
 		return err
 	}
-	var err error
-	o.kickClients, err = parseRolloutFlag(o.flagRollout)
-	if err != nil {
+	if err := validateRolloutFlag(o.flagRollout); err != nil {
 		return err
 	}
 	if cmd.Flags().Changed("rollout") && !o.flagPublish {
@@ -131,7 +127,7 @@ func (o *gameConfigUploadOpts) Run(cmd *cobra.Command) error {
 		Name:                 o.flagName,
 		Description:          o.flagDescription,
 		Publish:              o.flagPublish,
-		KickConnectedClients: o.kickClients,
+		KickConnectedClients: o.flagRollout == rolloutForceReconnect,
 	})
 	if err != nil {
 		return err

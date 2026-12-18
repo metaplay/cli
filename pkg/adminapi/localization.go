@@ -155,8 +155,11 @@ func (c *Client) localizationDownloadError(action string, resp *resty.Response) 
 // isMissingRoute returns true for a 404 without the error body that the server's own code
 // responds with, which means that there is no route for the request.
 func isMissingRoute(resp *resty.Response) bool {
+	if resp.StatusCode() != http.StatusNotFound {
+		return false
+	}
 	_, hasErrorBody := parseErrorBody(resp)
-	return resp.StatusCode() == http.StatusNotFound && !hasErrorBody
+	return !hasErrorBody
 }
 
 // localizationsEnabled asks the game server whether localizations are enabled.

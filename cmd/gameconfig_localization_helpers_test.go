@@ -37,20 +37,19 @@ func TestGameConfigRollout(t *testing.T) {
 			_, err := prepare(args...)
 			requireUsageError(t, err)
 		}
-		if o, err := prepare(); err != nil || o.kickClients {
-			t.Errorf("no flags: got kickClients %v, error %v", o.kickClients, err)
+		if _, err := prepare(); err != nil {
+			t.Errorf("no flags: got error %v", err)
 		}
-		if o, err := prepare("--publish", "--rollout=force-reconnect"); err != nil || !o.kickClients {
-			t.Errorf("--publish --rollout=force-reconnect: got kickClients %v, error %v", o.kickClients, err)
+		if _, err := prepare("--publish", "--rollout=force-reconnect"); err != nil {
+			t.Errorf("--publish --rollout=force-reconnect: got error %v", err)
 		}
 	})
 
 	t.Run("publish", func(t *testing.T) {
 		requireUsageError(t, (&gameConfigPublishOpts{flagRollout: "now"}).Prepare(nil, nil))
-		for value, wantKick := range map[string]bool{rolloutNextLogin: false, rolloutForceReconnect: true} {
-			o := &gameConfigPublishOpts{flagRollout: value}
-			if err := o.Prepare(nil, nil); err != nil || o.kickClients != wantKick {
-				t.Errorf("--rollout=%s: got kickClients %v, error %v", value, o.kickClients, err)
+		for _, value := range []string{rolloutNextLogin, rolloutForceReconnect} {
+			if err := (&gameConfigPublishOpts{flagRollout: value}).Prepare(nil, nil); err != nil {
+				t.Errorf("--rollout=%s: got error %v", value, err)
 			}
 		}
 	})

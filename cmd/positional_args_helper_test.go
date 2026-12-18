@@ -178,3 +178,28 @@ func TestRepeatedArgument(t *testing.T) {
 		t.Error("expected an error for the missing ID")
 	}
 }
+
+// A repeated argument takes all the remaining words, so it must be the last argument: adding
+// another argument or extra args after it panics, as adding it after extra args does.
+func TestRepeatedArgumentMustBeLast(t *testing.T) {
+	var value string
+	var values, extra []string
+	tests := map[string]func(args *PositionalArgs){
+		"string argument":          func(args *PositionalArgs) { args.AddStringArgument(&value, "NAME", "") },
+		"optional string argument": func(args *PositionalArgs) { args.AddStringArgumentOpt(&value, "NAME", "") },
+		"extra args":               func(args *PositionalArgs) { args.SetExtraArgs(&extra, "") },
+		"repeated argument":        func(args *PositionalArgs) { args.AddRepeatedStringArgument(&values, "OTHER", "") },
+	}
+	for name, add := range tests {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("adding %s after a repeated argument did not panic", name)
+				}
+			}()
+			args := &PositionalArgs{}
+			args.AddRepeatedStringArgument(&values, "ID", "")
+			add(args)
+		})
+	}
+}

@@ -17,8 +17,6 @@ type gameConfigPublishOpts struct {
 	argEnvironment string
 	argID          string
 	flagRollout    string
-
-	kickClients bool
 }
 
 func init() {
@@ -56,9 +54,7 @@ func init() {
 }
 
 func (o *gameConfigPublishOpts) Prepare(cmd *cobra.Command, args []string) error {
-	var err error
-	o.kickClients, err = parseRolloutFlag(o.flagRollout)
-	return err
+	return validateRolloutFlag(o.flagRollout)
 }
 
 func (o *gameConfigPublishOpts) Run(cmd *cobra.Command) error {
@@ -77,7 +73,7 @@ func (o *gameConfigPublishOpts) Run(cmd *cobra.Command) error {
 	log.Info().Msgf("Rollout:      %s", styles.RenderTechnical(o.flagRollout))
 	log.Info().Msg("")
 
-	if err := client.PublishGameConfig(ctx, o.argID, o.kickClients); err != nil {
+	if err := client.PublishGameConfig(ctx, o.argID, o.flagRollout == rolloutForceReconnect); err != nil {
 		return err
 	}
 

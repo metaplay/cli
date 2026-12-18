@@ -32,7 +32,16 @@ type PositionalArgs struct {
 	ExtraArgsDescription string                 // Description of extra args (if any)
 }
 
+// panicIfRepeatedArg panics if a repeated argument is already specified: it takes all the
+// remaining arguments, so it must be the last one.
+func (args *PositionalArgs) panicIfRepeatedArg(name string) {
+	if args.RepeatedArg != nil {
+		log.Panic().Msgf("Argument '%s' specified after the repeated argument '%s'", name, args.RepeatedArg.Name)
+	}
+}
+
 func (args *PositionalArgs) AddStringArgument(valuePtr *string, name string, description string) {
+	args.panicIfRepeatedArg(name)
 	// \todo check that no optionals are specified
 	// Append to arg specs array.
 	argSpec := PositionalArgSpec{
@@ -45,6 +54,7 @@ func (args *PositionalArgs) AddStringArgument(valuePtr *string, name string, des
 }
 
 func (args *PositionalArgs) AddStringArgumentOpt(valuePtr *string, name string, description string) {
+	args.panicIfRepeatedArg(name)
 	// Append to arg specs array.
 	argSpec := PositionalArgSpec{
 		Name:        name,
@@ -59,6 +69,7 @@ func (args *PositionalArgs) SetExtraArgs(extraArgsPtr *[]string, description str
 	if args.ExtraArgsPtr != nil {
 		log.Panic().Msgf("Duplicate extra args specified: '%s'", description)
 	}
+	args.panicIfRepeatedArg("EXTRA_ARGS")
 
 	args.ExtraArgsPtr = extraArgsPtr
 	args.ExtraArgsDescription = description

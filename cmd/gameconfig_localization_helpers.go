@@ -80,7 +80,7 @@ func renderEntryTable(entries []adminapi.GameConfigOrLocalizationEntry) []string
 			entry.ID,
 			orDash(entry.Name),
 			renderEntryStatus(entry),
-			renderEntryTime(&entry.BuildStartedAt),
+			formatTime(entry.BuildStartedAt),
 			renderEntryTime(entry.PublishedAt),
 		}
 	}
@@ -100,7 +100,7 @@ func renderEntryDetails(entry adminapi.GameConfigOrLocalizationEntry) []string {
 		fmt.Sprintf("Active:       %s", active),
 		fmt.Sprintf("Status:       %s", renderEntryStatus(entry)),
 		fmt.Sprintf("Source:       %s", orDash(entry.Source)),
-		fmt.Sprintf("Built:        %s", renderEntryTime(&entry.BuildStartedAt)),
+		fmt.Sprintf("Built:        %s", formatTime(entry.BuildStartedAt)),
 		fmt.Sprintf("Published:    %s", renderEntryTime(entry.PublishedAt)),
 		fmt.Sprintf("Unpublished:  %s", renderEntryTime(entry.UnpublishedAt)),
 	}
