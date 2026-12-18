@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Environment user API",
-    "version": "1.0.0"
+    "version": "1.3.0"
   },
   "paths": {
     "/tenant/v1/{tenantName}/databases/capabilities": {
@@ -49,6 +49,1149 @@
             "description": "Could not read database capabilities"
           }
         }
+      }
+    },
+    "/tenant/v1/{tenantName}/capabilities": {
+      "get": {
+        "operationId": "getTenantCapabilities",
+        "summary": "Read operation versions available to this tenant",
+        "x-required-role": "game-admin",
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenantName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read operation versions available to this tenant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantCapabilities"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "404": {
+            "description": "Environment or endpoint unavailable"
+          },
+          "500": {
+            "description": "Could not read the tenant state"
+          }
+        }
+      }
+    },
+    "/tenant/v1/{tenantName}/deployment/status": {
+      "get": {
+        "operationId": "tenantEnvironmentStatusV1",
+        "summary": "Read deployment status and dashboard availability",
+        "x-required-role": "game-admin",
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenantName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read deployment status and dashboard availability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantDeploymentStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "404": {
+            "description": "Environment or endpoint unavailable"
+          },
+          "500": {
+            "description": "Could not read the tenant state"
+          }
+        },
+        "x-metaplay-capability": "tenantEnvironmentStatus",
+        "x-metaplay-version": "v1"
+      }
+    },
+    "/tenant/v1/{tenantName}/observability/prometheus/api/v1/query": {
+      "get": {
+        "operationId": "tenantPrometheusInstantV1",
+        "summary": "Read an instant Prometheus result",
+        "description": "Native Prometheus GET via the tenant proxy. Both query forms are covered by tenantPrometheus v1. Additional backend options may be forwarded.",
+        "x-required-role": "game-admin",
+        "x-metaplay-capability": "tenantPrometheus",
+        "x-metaplay-version": "v1",
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenantName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          },
+          {
+            "name": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "timeout",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "lookback_delta",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Native Prometheus success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrometheusSuccess"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Access denied, query failure or backend unavailable"
+          }
+        }
+      }
+    },
+    "/tenant/v1/{tenantName}/observability/prometheus/api/v1/query_range": {
+      "get": {
+        "operationId": "tenantPrometheusRangeV1",
+        "summary": "Read a Prometheus range",
+        "description": "Native Prometheus GET via the tenant proxy. Both query forms are covered by tenantPrometheus v1. Additional backend options may be forwarded.",
+        "x-required-role": "game-admin",
+        "x-metaplay-capability": "tenantPrometheus",
+        "x-metaplay-version": "v1",
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenantName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          },
+          {
+            "name": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "start",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "end",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "step",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "timeout",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "lookback_delta",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Native Prometheus success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrometheusSuccess"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Access denied, query failure or backend unavailable"
+          }
+        }
+      }
+    },
+    "/tenant/v1/{tenantName}/observability/loki/loki/api/v1/query": {
+      "get": {
+        "operationId": "tenantLokiInstantV1",
+        "summary": "Read an instant Loki result",
+        "description": "Native LogQL GET via the tenant proxy. Both query forms are covered by tenantLoki v1. Additional backend options may be forwarded.",
+        "x-required-role": "game-admin",
+        "x-metaplay-capability": "tenantLoki",
+        "x-metaplay-version": "v1",
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenantName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          },
+          {
+            "name": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "direction",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Native Loki success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LokiSuccess"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Access denied, query failure or backend unavailable"
+          }
+        }
+      }
+    },
+    "/tenant/v1/{tenantName}/observability/loki/loki/api/v1/query_range": {
+      "get": {
+        "operationId": "tenantLokiRangeV1",
+        "summary": "Read a Loki range",
+        "description": "Native LogQL GET via the tenant proxy. Both query forms are covered by tenantLoki v1. Additional backend options may be forwarded.",
+        "x-required-role": "game-admin",
+        "x-metaplay-capability": "tenantLoki",
+        "x-metaplay-version": "v1",
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenantName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          },
+          {
+            "name": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "start",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "end",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "since",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "step",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "interval",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          },
+          {
+            "name": "direction",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Native Loki success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LokiSuccess"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Access denied, query failure or backend unavailable"
+          }
+        }
+      }
+    },
+    "/tenant/v1/{tenantName}/databases/info": {
+      "get": {
+        "operationId": "getDatabaseInfo",
+        "summary": "Get database info",
+        "parameters": [
+          {
+            "name": "tenantName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseInfoResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or unsupported environment"
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "404": {
+            "description": "Environment or resource unavailable"
+          },
+          "500": {
+            "description": "Database operation failed"
+          }
+        },
+        "x-required-role": "game-admin",
+        "x-metaplay-version": "v1",
+        "x-metaplay-capability": "databaseInfoGet"
+      }
+    },
+    "/tenant/v1/{tenantName}/databases/snapshots": {
+      "get": {
+        "operationId": "listDatabaseSnapshots",
+        "summary": "List database snapshots",
+        "parameters": [
+          {
+            "name": "tenantName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "manual",
+                "automated",
+                "backup"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseSnapshotsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or unsupported environment"
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "404": {
+            "description": "Environment or resource unavailable"
+          },
+          "500": {
+            "description": "Database operation failed"
+          }
+        },
+        "x-required-role": "game-admin",
+        "x-metaplay-version": "v1",
+        "x-metaplay-capability": "databaseSnapshotsList"
+      },
+      "post": {
+        "operationId": "createDatabaseSnapshot",
+        "summary": "Create database snapshot",
+        "parameters": [
+          {
+            "name": "tenantName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseOperation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or unsupported environment"
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "404": {
+            "description": "Environment or resource unavailable"
+          },
+          "409": {
+            "description": "Conflicting operation or quota exceeded"
+          },
+          "500": {
+            "description": "Database operation failed"
+          }
+        },
+        "x-required-role": "game-admin",
+        "x-metaplay-version": "v1",
+        "x-metaplay-capability": "databaseSnapshotCreate",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDatabaseSnapshotRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tenant/v1/{tenantName}/databases/snapshots/{snapshotId}": {
+      "get": {
+        "operationId": "getDatabaseSnapshot",
+        "summary": "Get database snapshot",
+        "parameters": [
+          {
+            "name": "tenantName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "snapshotId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or unsupported environment"
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "404": {
+            "description": "Environment or resource unavailable"
+          },
+          "500": {
+            "description": "Database operation failed"
+          }
+        },
+        "x-required-role": "game-admin",
+        "x-metaplay-version": "v1",
+        "x-metaplay-capability": "databaseSnapshotGet"
+      },
+      "delete": {
+        "operationId": "deleteDatabaseSnapshot",
+        "summary": "Delete database snapshot",
+        "parameters": [
+          {
+            "name": "tenantName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "snapshotId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseOperation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or unsupported environment"
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "404": {
+            "description": "Environment or resource unavailable"
+          },
+          "409": {
+            "description": "Conflicting operation or quota exceeded"
+          },
+          "500": {
+            "description": "Database operation failed"
+          }
+        },
+        "x-required-role": "game-admin",
+        "x-metaplay-version": "v1",
+        "x-metaplay-capability": "databaseSnapshotDelete"
+      }
+    },
+    "/tenant/v1/{tenantName}/databases/rollback": {
+      "post": {
+        "operationId": "rollbackDatabase",
+        "summary": "Rollback database",
+        "parameters": [
+          {
+            "name": "tenantName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseOperation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or unsupported environment"
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "404": {
+            "description": "Environment or resource unavailable"
+          },
+          "409": {
+            "description": "Conflicting operation or quota exceeded"
+          },
+          "500": {
+            "description": "Database operation failed"
+          }
+        },
+        "x-required-role": "game-admin",
+        "x-metaplay-version": "v1",
+        "x-metaplay-capability": "databaseRollback",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RollbackDatabaseRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tenant/v1/{tenantName}/databases/operations": {
+      "get": {
+        "operationId": "listDatabaseOperations",
+        "summary": "List database operations",
+        "parameters": [
+          {
+            "name": "tenantName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseOperationsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "404": {
+            "description": "Environment or resource unavailable"
+          },
+          "500": {
+            "description": "Database operation failed"
+          }
+        },
+        "x-required-role": "game-admin",
+        "x-metaplay-version": "v1",
+        "x-metaplay-capability": "databaseOperationsList"
+      }
+    },
+    "/tenant/v1/{tenantName}/databases/operations/{operationId}": {
+      "get": {
+        "operationId": "getDatabaseOperation",
+        "summary": "Get database operation",
+        "parameters": [
+          {
+            "name": "tenantName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseOperation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or unsupported environment"
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "404": {
+            "description": "Environment or resource unavailable"
+          },
+          "500": {
+            "description": "Database operation failed"
+          }
+        },
+        "x-required-role": "game-admin",
+        "x-metaplay-version": "v1",
+        "x-metaplay-capability": "databaseOperationGet"
+      }
+    },
+    "/tenant/v1/{tenantName}/deployment": {
+      "get": {
+        "operationId": "tenantDeploymentV1",
+        "summary": "Read deployment coordinates and public client settings",
+        "x-required-role": "game-admin",
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenantName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deployment details without credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantDeploymentDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "404": {
+            "description": "Environment or endpoint unavailable"
+          },
+          "500": {
+            "description": "Could not read deployment details"
+          },
+          "400": {
+            "description": "Invalid request"
+          }
+        },
+        "x-metaplay-capability": "tenantDeployment",
+        "x-metaplay-version": "v1"
+      }
+    },
+    "/tenant/v1/{tenantName}/credentials/aws": {
+      "post": {
+        "operationId": "tenantAwsCredentials",
+        "summary": "Issue AWS credentials",
+        "x-required-role": "game-admin",
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenantName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Temporary credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AwsCredentials"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "404": {
+            "description": "Environment or endpoint unavailable"
+          },
+          "500": {
+            "description": "Could not issue credentials"
+          },
+          "400": {
+            "description": "Invalid request"
+          }
+        },
+        "x-metaplay-capability": "tenantAwsCredentials",
+        "x-metaplay-version": "v1"
+      }
+    },
+    "/tenant/v1/{tenantName}/credentials/registry": {
+      "post": {
+        "operationId": "tenantRegistryCredentials",
+        "summary": "Issue registry credentials",
+        "x-required-role": "game-admin",
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenantName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Temporary credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryCredentials"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "404": {
+            "description": "Environment or endpoint unavailable"
+          },
+          "500": {
+            "description": "Could not issue credentials"
+          },
+          "409": {
+            "description": "No image repository configured"
+          },
+          "501": {
+            "description": "Registry unavailable on this stack"
+          },
+          "400": {
+            "description": "Invalid request"
+          }
+        },
+        "x-metaplay-capability": "tenantRegistryCredentials",
+        "x-metaplay-version": "v1"
+      }
+    },
+    "/tenant/v1/{tenantName}/credentials/k8s": {
+      "post": {
+        "operationId": "tenantKubernetesCredentials",
+        "summary": "Issue Kubernetes credentials",
+        "x-required-role": "game-admin",
+        "security": [
+          {
+            "MetaplayPortalUserBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenantName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "kubeconfig",
+                "token",
+                "execcredential"
+              ],
+              "default": "kubeconfig"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Kubeconfig YAML, a raw token or ExecCredential JSON according to type",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Insufficient permission"
+          },
+          "404": {
+            "description": "Environment or endpoint unavailable"
+          },
+          "500": {
+            "description": "Could not issue credentials"
+          },
+          "400": {
+            "description": "Invalid credential type"
+          }
+        },
+        "x-metaplay-capability": "tenantKubernetesCredentials",
+        "x-metaplay-version": "v1"
       }
     }
   },
@@ -126,6 +1269,875 @@
           }
         },
         "description": "Inclusive time range. Omitted from a shard when the provider supplies no rollback window."
+      },
+      "TenantCapabilities": {
+        "type": "object",
+        "required": [
+          "capabilities"
+        ],
+        "properties": {
+          "capabilities": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "uniqueItems": true,
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "description": "Tenant operations only. The existing environment status route is alpha. Each observability backend offers both query forms together. Query paths are unchanged from alpha."
+          }
+        }
+      },
+      "TenantDeploymentStatus": {
+        "type": "object",
+        "required": [
+          "deployment",
+          "dashboard"
+        ],
+        "properties": {
+          "deployment": {
+            "$ref": "#/components/schemas/TenantDeployment"
+          },
+          "dashboard": {
+            "$ref": "#/components/schemas/TenantDashboard"
+          }
+        }
+      },
+      "TenantDeployment": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/TenantDeploymentObserved"
+          },
+          {
+            "$ref": "#/components/schemas/TenantDeploymentNotObserved"
+          },
+          {
+            "$ref": "#/components/schemas/TenantDeploymentUnavailable"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "state",
+          "mapping": {
+            "observed": "#/components/schemas/TenantDeploymentObserved",
+            "not_observed": "#/components/schemas/TenantDeploymentNotObserved",
+            "unavailable": "#/components/schemas/TenantDeploymentUnavailable"
+          }
+        }
+      },
+      "TenantDeploymentObserved": {
+        "type": "object",
+        "required": [
+          "state",
+          "phase"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "observed"
+            ]
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "nonExistent",
+              "creating",
+              "ready",
+              "destroying",
+              "failed"
+            ]
+          }
+        }
+      },
+      "TenantDeploymentNotObserved": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_observed"
+            ]
+          }
+        }
+      },
+      "TenantDeploymentUnavailable": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "unavailable"
+            ]
+          }
+        }
+      },
+      "TenantDashboard": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/TenantDashboardKnown"
+          },
+          {
+            "$ref": "#/components/schemas/TenantDashboardUnavailable"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "state",
+          "mapping": {
+            "known": "#/components/schemas/TenantDashboardKnown",
+            "unavailable": "#/components/schemas/TenantDashboardUnavailable"
+          }
+        }
+      },
+      "TenantDashboardKnown": {
+        "type": "object",
+        "required": [
+          "state",
+          "url"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "known"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "TenantDashboardUnavailable": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "unavailable"
+            ]
+          }
+        }
+      },
+      "PrometheusSample": {
+        "type": "array",
+        "description": "Unix timestamp in seconds followed by the string sample value.",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": {
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "PrometheusHistogramSample": {
+        "type": "array",
+        "description": "Unix timestamp in seconds followed by a native histogram.",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": {
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "object",
+              "additionalProperties": true
+            }
+          ]
+        }
+      },
+      "PrometheusInstantSeries": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PrometheusInstantFloatSeries"
+          },
+          {
+            "$ref": "#/components/schemas/PrometheusInstantHistogramSeries"
+          }
+        ]
+      },
+      "PrometheusRangeSeries": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/PrometheusRangeFloatSeries"
+          },
+          {
+            "$ref": "#/components/schemas/PrometheusRangeHistogramSeries"
+          }
+        ]
+      },
+      "PrometheusVectorData": {
+        "type": "object",
+        "required": [
+          "resultType",
+          "result"
+        ],
+        "properties": {
+          "resultType": {
+            "type": "string",
+            "enum": [
+              "vector"
+            ]
+          },
+          "result": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrometheusInstantSeries"
+            }
+          }
+        }
+      },
+      "PrometheusMatrixData": {
+        "type": "object",
+        "required": [
+          "resultType",
+          "result"
+        ],
+        "properties": {
+          "resultType": {
+            "type": "string",
+            "enum": [
+              "matrix"
+            ]
+          },
+          "result": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrometheusRangeSeries"
+            }
+          }
+        }
+      },
+      "PrometheusScalarData": {
+        "type": "object",
+        "required": [
+          "resultType",
+          "result"
+        ],
+        "properties": {
+          "resultType": {
+            "type": "string",
+            "enum": [
+              "scalar"
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/PrometheusSample"
+          }
+        }
+      },
+      "PrometheusStringData": {
+        "type": "object",
+        "required": [
+          "resultType",
+          "result"
+        ],
+        "properties": {
+          "resultType": {
+            "type": "string",
+            "enum": [
+              "string"
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/PrometheusSample"
+          }
+        }
+      },
+      "PrometheusData": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PrometheusVectorData"
+          },
+          {
+            "$ref": "#/components/schemas/PrometheusMatrixData"
+          },
+          {
+            "$ref": "#/components/schemas/PrometheusScalarData"
+          },
+          {
+            "$ref": "#/components/schemas/PrometheusStringData"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "resultType",
+          "mapping": {
+            "vector": "#/components/schemas/PrometheusVectorData",
+            "matrix": "#/components/schemas/PrometheusMatrixData",
+            "scalar": "#/components/schemas/PrometheusScalarData",
+            "string": "#/components/schemas/PrometheusStringData"
+          }
+        }
+      },
+      "PrometheusSuccess": {
+        "type": "object",
+        "required": [
+          "status",
+          "data"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "success"
+            ]
+          },
+          "data": {
+            "$ref": "#/components/schemas/PrometheusData"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "infos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PrometheusInstantFloatSeries": {
+        "type": "object",
+        "required": [
+          "metric",
+          "value"
+        ],
+        "properties": {
+          "metric": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "value": {
+            "$ref": "#/components/schemas/PrometheusSample"
+          }
+        }
+      },
+      "PrometheusInstantHistogramSeries": {
+        "type": "object",
+        "required": [
+          "metric",
+          "histogram"
+        ],
+        "properties": {
+          "metric": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "histogram": {
+            "$ref": "#/components/schemas/PrometheusHistogramSample"
+          }
+        }
+      },
+      "PrometheusRangeFloatSeries": {
+        "type": "object",
+        "required": [
+          "metric",
+          "values"
+        ],
+        "properties": {
+          "metric": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrometheusSample"
+            }
+          },
+          "histograms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrometheusHistogramSample"
+            }
+          }
+        }
+      },
+      "PrometheusRangeHistogramSeries": {
+        "type": "object",
+        "required": [
+          "metric",
+          "histograms"
+        ],
+        "properties": {
+          "metric": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrometheusSample"
+            }
+          },
+          "histograms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrometheusHistogramSample"
+            }
+          }
+        }
+      },
+      "LokiEntry": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 3,
+        "description": "Nanosecond Unix timestamp as a string, log line, and optional structured metadata.",
+        "items": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "additionalProperties": true
+            }
+          ]
+        }
+      },
+      "LokiStream": {
+        "type": "object",
+        "properties": {
+          "stream": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LokiEntry"
+            }
+          }
+        },
+        "required": [
+          "stream",
+          "values"
+        ]
+      },
+      "LokiStreamsData": {
+        "type": "object",
+        "properties": {
+          "resultType": {
+            "type": "string",
+            "enum": [
+              "streams"
+            ]
+          },
+          "result": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LokiStream"
+            }
+          }
+        },
+        "required": [
+          "resultType",
+          "result"
+        ]
+      },
+      "LokiData": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/LokiStreamsData"
+          },
+          {
+            "$ref": "#/components/schemas/PrometheusMatrixData"
+          },
+          {
+            "$ref": "#/components/schemas/PrometheusVectorData"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "resultType",
+          "mapping": {
+            "streams": "#/components/schemas/LokiStreamsData",
+            "matrix": "#/components/schemas/PrometheusMatrixData",
+            "vector": "#/components/schemas/PrometheusVectorData"
+          }
+        }
+      },
+      "LokiSuccess": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "success"
+            ]
+          },
+          "data": {
+            "$ref": "#/components/schemas/LokiData"
+          }
+        },
+        "required": [
+          "status",
+          "data"
+        ]
+      },
+      "DatabaseInfoResponse": {
+        "type": "object",
+        "properties": {
+          "shards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseShardInfo"
+            }
+          }
+        },
+        "required": [
+          "shards"
+        ]
+      },
+      "DatabaseShardInfo": {
+        "type": "object",
+        "properties": {
+          "shardIndex": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "clusterId": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "engine": {
+            "type": "string"
+          },
+          "engineVersion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "shardIndex",
+          "clusterId",
+          "provider",
+          "status",
+          "engine",
+          "engineVersion"
+        ]
+      },
+      "DatabaseSnapshotsResponse": {
+        "type": "object",
+        "properties": {
+          "snapshots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseSnapshot"
+            }
+          }
+        },
+        "required": [
+          "snapshots"
+        ]
+      },
+      "DatabaseSnapshot": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string"
+          },
+          "shardIndex": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "clusterId": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "engine": {
+            "type": "string"
+          },
+          "engineVersion": {
+            "type": "string"
+          },
+          "allocatedStorageGB": {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "AllocatedStorage"
+          },
+          "name": {
+            "type": "string",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "description": {
+            "type": "string",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "identifier",
+          "shardIndex",
+          "clusterId",
+          "type",
+          "status",
+          "createdAt",
+          "engine",
+          "engineVersion",
+          "allocatedStorageGB",
+          "provider"
+        ]
+      },
+      "DatabaseOperationsResponse": {
+        "type": "object",
+        "properties": {
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseOperation"
+            }
+          }
+        },
+        "required": [
+          "operations"
+        ]
+      },
+      "DatabaseOperation": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "shardIndex": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "progress": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true,
+            "x-go-type-skip-optional-pointer": true
+          }
+        },
+        "required": [
+          "operationId",
+          "shardIndex",
+          "type",
+          "status",
+          "createdAt"
+        ]
+      },
+      "CreateDatabaseSnapshotRequest": {
+        "type": "object",
+        "properties": {
+          "shardIndex": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "description": {
+            "type": "string",
+            "x-go-type-skip-optional-pointer": true
+          }
+        },
+        "required": [
+          "shardIndex"
+        ]
+      },
+      "RollbackDatabaseRequest": {
+        "type": "object",
+        "properties": {
+          "shardIndex": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "targetTime": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "shardIndex",
+          "targetTime"
+        ]
+      },
+      "TenantDeploymentDetails": {
+        "type": "object",
+        "required": [
+          "adminHostname",
+          "serverHostname",
+          "kubernetesNamespace",
+          "awsRegion",
+          "metaplayInfraVersion",
+          "cdnS3Fqdn",
+          "ecrRepo",
+          "s3BucketPublic",
+          "prometheusEndpoint",
+          "lokiEndpoint",
+          "oauthDomain",
+          "oauthClientId",
+          "oauthEmailDomain",
+          "serverPorts",
+          "serverTls"
+        ],
+        "properties": {
+          "adminHostname": {
+            "type": "string"
+          },
+          "serverHostname": {
+            "type": "string"
+          },
+          "kubernetesNamespace": {
+            "type": "string"
+          },
+          "awsRegion": {
+            "type": "string"
+          },
+          "metaplayInfraVersion": {
+            "type": "string"
+          },
+          "cdnS3Fqdn": {
+            "type": "string"
+          },
+          "ecrRepo": {
+            "type": "string"
+          },
+          "s3BucketPublic": {
+            "type": "string"
+          },
+          "prometheusEndpoint": {
+            "type": "string"
+          },
+          "lokiEndpoint": {
+            "type": "string"
+          },
+          "oauthDomain": {
+            "type": "string"
+          },
+          "oauthClientId": {
+            "type": "string"
+          },
+          "oauthEmailDomain": {
+            "type": "string"
+          },
+          "serverPorts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "serverTls": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AwsCredentials": {
+        "type": "object",
+        "required": [
+          "AccessKeyId",
+          "Expiration",
+          "SecretAccessKey",
+          "SessionToken"
+        ],
+        "properties": {
+          "AccessKeyId": {
+            "type": "string"
+          },
+          "Expiration": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "SecretAccessKey": {
+            "type": "string"
+          },
+          "SessionToken": {
+            "type": "string"
+          }
+        }
+      },
+      "RegistryCredentials": {
+        "type": "object",
+        "required": [
+          "registry_host",
+          "repository",
+          "username",
+          "password",
+          "pull_secret"
+        ],
+        "properties": {
+          "registry_host": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "pull_secret": {
+            "type": "string"
+          }
+        }
       }
     }
   }
