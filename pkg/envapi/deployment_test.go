@@ -9,9 +9,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
-	"github.com/metaplay/cli/internal/tenantapi"
 	"github.com/metaplay/cli/pkg/auth"
 	"github.com/metaplay/cli/pkg/metahttp"
 )
@@ -44,21 +44,39 @@ func TestDeploymentDetailsV1(t *testing.T) {
 	}
 }
 
-func TestPublicDeploymentJSON(t *testing.T) {
-	var legacy DeploymentSecret
-	if err := json.Unmarshal([]byte(`{"deployment":{"server_ports":null,"server_tls_cert":"private-value"},"oauth2_client":{"client_secret":"private-value"},"observability":{"loki_password":"private-value"}}`), &legacy); err != nil {
+// The legacy route serves the whole Secret, and environment-info prints what
+// it decodes. Every field it has carried must survive the round trip.
+func TestLegacyDeploymentJSONKeepsEveryField(t *testing.T) {
+	const legacy = `{"deployment":{"admin_hostname":"admin","admin_tls_cert":"admin-cert","aws_region":"region",
+ "cdn_distribution_arn":"cdn-arn","cdn_distribution_id":"cdn-id","cdn_s3_fqdn":"cdn","ecr_repo":"repo",
+ "gameserver_admin_iam_role":"admin-role","gameserver_iam_role":"role","gameserver_service_account":"account",
+ "kubernetes_namespace":"game-dev","metaplay_infra_version":"1","s3_bucket_private":"private","s3_bucket_public":"assets",
+ "server_hostname":"server","server_ports":[9339],"server_tls_cert":"server-cert"},
+ "format":"1",
+ "oauth2_client":{"auth_provider":"provider","audience":"audience","client_id":"app","client_secret":"secret",
+ "domain":"login","email_domain":"example.com","issuer":"issuer","logout_redirect_uri":"logout","roles_claim":"roles",
+ "role_prefix":"prefix","local_callback":"callback","additional_scopes":["scope"]},
+ "observability":{"loki_endpoint":"logs","loki_password":"loki-secret","loki_username":"loki-user",
+ "prometheus_endpoint":"metrics","prometheus_password":"prometheus-secret","prometheus_username":"prometheus-user"},
+ "type":"aws"}`
+	var details DeploymentSecret
+	if err := json.Unmarshal([]byte(legacy), &details); err != nil {
 		t.Fatal(err)
 	}
-	current := deploymentDetails(tenantapi.TenantDeploymentDetails{ServerPorts: []int{}, ServerTLS: true})
-	a, err := json.Marshal(legacy)
+	encoded, err := json.Marshal(details)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := json.Marshal(current)
-	if err != nil {
+	var want, got map[string]any
+	if err := json.Unmarshal([]byte(legacy), &want); err != nil {
 		t.Fatal(err)
 	}
-	if string(a) != string(b) {
-		t.Fatalf("public deployment JSON differs: %s vs %s", a, b)
+	if err := json.Unmarshal(encoded, &got); err != nil {
+		t.Fatal(err)
+	}
+	// The flag is derived from the certificate reference and printed beside it.
+	want["deployment"].(map[string]any)["server_tls"] = true
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("legacy deployment JSON changed:\n got %s\nwant %s", encoded, legacy)
 	}
 }
