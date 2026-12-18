@@ -59,8 +59,7 @@ func writeTestSdkZip(t *testing.T, files map[string]os.FileMode) string {
 	return zipPath
 }
 
-// Only the files that image builds and web client deployments use are extracted, the ignore file of
-// Dockerfile.server as the package Dockerfile's, and the
+// The archive's MetaplaySDK directory is extracted, without the archive's other files, and the
 // binaries stay executable.
 func TestExtractSdkReleaseFiles(t *testing.T) {
 	zipPath := writeTestSdkZip(t, map[string]os.FileMode{
@@ -98,10 +97,16 @@ func TestExtractSdkReleaseFiles(t *testing.T) {
 	}
 	sort.Strings(got)
 	want := []string{
+		"Backend/Cloud/Cloud.csproj",
+		"Dockerfile.server",
 		"Dockerfile.server-packages",
-		"Dockerfile.server-packages.dockerignore",
+		"Dockerfile.server-packages.extra",
+		"Dockerfile.server.dockerignore",
+		"PrebuiltDashboard/index.html",
 		"ToyBox/output/toybox",
 		"WebClientPresets/blazor.yaml",
+		"WebClientPresetsOther/foo.yaml",
+		"entrypoint/main.go",
 		"entrypoint/output/entrypoint",
 		"version.yaml",
 	}

@@ -36,17 +36,6 @@ const sdkFilesEnvVar = "METAPLAYCLI_SDK_FILES"
 // The Dockerfile of a project on the SDK's NuGet packages, in the SDK release's files.
 const sdkPackagesDockerfile = "Dockerfile.server-packages"
 
-// The files of an SDK release's MetaplaySDK directory that a project on the SDK's NuGet packages
-// builds its server images and deploys its web clients with. A path ending in '/' is a directory.
-var sdkReleaseFiles = []string{
-	"version.yaml",
-	sdkPackagesDockerfile,
-	"Dockerfile.server.dockerignore",
-	"entrypoint/output/",
-	"ToyBox/output/",
-	"WebClientPresets/",
-}
-
 // sdkFilesDir returns the directory of the SDK's files that server image builds and web client
 // deployments use: the project's MetaplaySDK directory, or for a project on the SDK's NuGet
 // packages, the files of the SDK release of the packages at its sdkVersion, which are downloaded
@@ -191,14 +180,8 @@ func pruneSdkFilesCache(filesRoot, keep string, now time.Time) {
 	}
 }
 
-// The release files that are extracted under another name. The package build ignores the same files
-// as Dockerfile.server, by BuildKit's ignore file of the Dockerfile it builds with.
-var sdkReleaseFileTargets = map[string]string{
-	"Dockerfile.server.dockerignore": sdkPackagesDockerfile + ".dockerignore",
-}
-
-// extractSdkReleaseFiles extracts the sdkReleaseFiles of an SDK release archive's MetaplaySDK
-// directory into targetDir.
+// extractSdkReleaseFiles extracts the MetaplaySDK directory of an SDK release archive into
+// targetDir. The release's Dockerfile.server-packages decides which of its files an image build uses.
 func extractSdkReleaseFiles(zipPath, targetDir string) error {
 	reader, err := zip.OpenReader(zipPath)
 	if err != nil {
@@ -208,17 +191,13 @@ func extractSdkReleaseFiles(zipPath, targetDir string) error {
 
 	for _, file := range reader.File {
 		name, ok := strings.CutPrefix(file.Name, "MetaplaySDK/")
-		if !ok || file.FileInfo().IsDir() || !isSdkReleaseFile(name) {
+		if !ok || file.FileInfo().IsDir() {
 			continue
 		}
 		if !fs.ValidPath(name) {
 			return fmt.Errorf("invalid path in the SDK archive: %s", file.Name)
 		}
-		target := name
-		if renamed, ok := sdkReleaseFileTargets[name]; ok {
-			target = renamed
-		}
-		if err := extractZipFile(file, filepath.Join(targetDir, filepath.FromSlash(target))); err != nil {
+		if err := extractZipFile(file, filepath.Join(targetDir, filepath.FromSlash(name))); err != nil {
 			return err
 		}
 	}
@@ -226,15 +205,6 @@ func extractSdkReleaseFiles(zipPath, targetDir string) error {
 		return fmt.Errorf("the SDK archive has no MetaplaySDK/%s: the SDK release predates the SDK's NuGet packages", sdkPackagesDockerfile)
 	}
 	return nil
-}
-
-func isSdkReleaseFile(name string) bool {
-	for _, p := range sdkReleaseFiles {
-		if name == p || (strings.HasSuffix(p, "/") && strings.HasPrefix(name, p)) {
-			return true
-		}
-	}
-	return false
 }
 
 // extractZipFile writes a file of a zip archive to targetPath, with its permissions, so that the
