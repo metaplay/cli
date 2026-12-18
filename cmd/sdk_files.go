@@ -36,11 +36,6 @@ const sdkFilesEnvVar = "METAPLAYCLI_SDK_FILES"
 // The Dockerfile of a project on the SDK's NuGet packages, in the SDK release's files.
 const sdkPackagesDockerfile = "Dockerfile.server-packages"
 
-// The version of the contract with sdkPackagesDockerfile that this CLI builds images by: what it
-// passes to the build and expects of the images. An SDK release names its version with
-// packageImageContract in version.yaml.
-const packageImageContract = 1
-
 // The files of an SDK release's MetaplaySDK directory that a project on the SDK's NuGet packages
 // builds its server images and deploys its web clients with. A path ending in '/' is a directory.
 var sdkReleaseFiles = []string{
@@ -68,6 +63,12 @@ func sdkFilesDir(ctx context.Context, project *metaproj.MetaplayProject) (string
 	if isOverride {
 		log.Info().Msgf("Using the SDK files in %s (%s)", styles.RenderTechnical(dir), sdkFilesEnvVar)
 	} else {
+		// What the CLI passes to sdkPackagesDockerfile and expects of it depends on the SDK version,
+		// so a CLI builds only the SDK versions it knows.
+		if sdkVersion.GreaterThan(latestSupportedSdkVersion) {
+			return "", clierrors.Newf("SDK %s is newer than this CLI supports", sdkVersion).
+				WithSuggestion("Upgrade the CLI with 'metaplay update cli'")
+		}
 		var err error
 		dir, err = sdkReleaseFilesDir(ctx, sdkVersion)
 		if err != nil {
@@ -187,27 +188,6 @@ func pruneSdkFilesCache(filesRoot, keep string, now time.Time) {
 		if err := os.RemoveAll(path); err != nil {
 			log.Debug().Msgf("Failed to remove %s from the SDK files cache: %v", path, err)
 		}
-	}
-}
-
-// checkPackageImageContract checks that this CLI knows the image build contract of the SDK release
-// files in dir.
-func checkPackageImageContract(dir string) error {
-	metadata, err := metaproj.LoadSdkVersionMetadata(dir)
-	if err != nil {
-		return clierrors.Wrapf(err, "Failed to read the SDK files in %s", dir)
-	}
-	switch {
-	case metadata.PackageImageContract == packageImageContract:
-		return nil
-	case metadata.PackageImageContract == 0:
-		return clierrors.Newf("The SDK files in %s have no packageImageContract in version.yaml, so they cannot build the server image of a project on the SDK's NuGet packages", dir)
-	case metadata.PackageImageContract > packageImageContract:
-		return clierrors.Newf("SDK %s builds server images by version %d of the image build contract, which this CLI does not know (it knows version %d)", metadata.SdkVersion, metadata.PackageImageContract, packageImageContract).
-			WithSuggestion("Update the Metaplay CLI")
-	default:
-		return clierrors.Newf("SDK %s builds server images by version %d of the image build contract, which this CLI no longer supports (it supports version %d)", metadata.SdkVersion, metadata.PackageImageContract, packageImageContract).
-			WithSuggestion("Update the project's Metaplay SDK with 'metaplay update sdk'")
 	}
 }
 

@@ -628,16 +628,13 @@ func buildDockerImage(ctx context.Context, params buildDockerImageParams) error 
 
 	// Rebase paths to be relative to docker build root. A project on the SDK's NuGet packages builds
 	// from its root (its buildRootDir is '.'), and the SDK release's files are outside it: the build
-	// gets them as the 'sdk' build context, by the contract of packageImageContract.
+	// gets them as the 'sdk' build context.
 	var layoutArgs []string
 	var rebasedDockerFilePath string
 	if params.project.UsesSdkPackages() {
 		absSdkRootPath, err := filepath.Abs(sdkRootPath)
 		if err != nil {
 			return clierrors.Wrap(err, "Failed to resolve path to the SDK files")
-		}
-		if err := checkPackageImageContract(absSdkRootPath); err != nil {
-			return err
 		}
 		rebasedDockerFilePath = filepath.Join(absSdkRootPath, dockerFileName)
 		layoutArgs = []string{"--build-context", "sdk=" + absSdkRootPath}

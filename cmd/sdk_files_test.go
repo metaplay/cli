@@ -7,7 +7,6 @@ package cmd
 import (
 	"archive/zip"
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,7 +16,6 @@ import (
 	"time"
 
 	"github.com/hashicorp/go-version"
-	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/pkg/metaproj"
 )
 
@@ -132,45 +130,6 @@ func TestExtractSdkReleaseFiles_NoDockerfile(t *testing.T) {
 	}
 }
 
-// The CLI builds the images of SDK releases with the image build contract it knows, and tells which
-// side to update for the others.
-func TestCheckPackageImageContract(t *testing.T) {
-	testCases := []struct {
-		name     string
-		contract string // the version.yaml line, empty for none
-		wantErr  string
-	}{
-		{name: "this contract", contract: fmt.Sprintf("packageImageContract: %d", packageImageContract)},
-		{name: "no contract", wantErr: "have no packageImageContract"},
-		{name: "newer contract", contract: fmt.Sprintf("packageImageContract: %d", packageImageContract+1), wantErr: "Update the Metaplay CLI"},
-	}
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			content := strings.Replace(testVersionYaml, "%s", "40.0.0", 1) + tc.contract + "\n"
-			if err := os.WriteFile(filepath.Join(dir, "version.yaml"), []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			err := checkPackageImageContract(dir)
-			if tc.wantErr == "" {
-				if err != nil {
-					t.Errorf("checkPackageImageContract() = %v, want nil", err)
-				}
-				return
-			}
-			if err == nil {
-				t.Fatalf("checkPackageImageContract() = nil, want an error containing %q", tc.wantErr)
-			}
-			if cliErr, ok := clierrors.AsCLIError(err); ok {
-				err = fmt.Errorf("%s %s", cliErr.Error(), cliErr.Suggestion)
-			}
-			if !strings.Contains(err.Error(), tc.wantErr) {
-				t.Errorf("checkPackageImageContract() = %v, want an error containing %q", err, tc.wantErr)
-			}
-		})
-	}
-}
-
 // The files of METAPLAYCLI_SDK_FILES are used when they are of the release of the project's packages.
 func TestSdkFilesDir_Override(t *testing.T) {
 	testCases := []struct {
@@ -253,5 +212,23 @@ func TestPruneSdkFilesCache(t *testing.T) {
 	}
 	if now.Sub(info.ModTime()) > time.Minute {
 		t.Errorf("the files in use were last used at %v, want now", info.ModTime())
+	}
+}
+
+// A CLI builds only the SDK versions it knows, since what it passes to the SDK's Dockerfile depends
+// on the version.
+func TestSdkFilesDir_NewerThanSupported(t *testing.T) {
+	t.Setenv(sdkFilesEnvVar, "")
+	for _, packagesVersion := range []string{"41.0.0", "41.0.0.1", "41.0.0-pre1"} {
+		t.Run(packagesVersion, func(t *testing.T) {
+			project, err := metaproj.NewMetaplayProject(".", &metaproj.ProjectConfig{SdkVersion: version.Must(version.NewVersion(packagesVersion))})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = sdkFilesDir(context.Background(), project)
+			if err == nil || !strings.Contains(err.Error(), "is newer than this CLI supports") {
+				t.Errorf("sdkFilesDir() = %v, want an error that the SDK is newer than this CLI supports", err)
+			}
+		})
 	}
 }
