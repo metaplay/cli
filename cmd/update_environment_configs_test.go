@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -106,7 +107,8 @@ func TestWriteEnvironmentConfigs_DryRunWritesNothing(t *testing.T) {
 	if !strings.Contains(string(written), `"Id": "lovely-wombats"`) {
 		t.Fatalf("entry not added:\n%s", written)
 	}
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o644 {
+	// Windows has no Unix permission bits: Go reports every writable file as 0666.
+	if info, _ := os.Stat(path); runtime.GOOS != "windows" && info.Mode().Perm() != 0o644 {
 		t.Fatalf("mode = %v", info.Mode().Perm())
 	}
 }
