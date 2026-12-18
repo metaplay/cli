@@ -5,15 +5,18 @@
 package cmd
 
 import (
+	"bytes"
+	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/hashicorp/go-version"
 	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/internal/tui"
+	"github.com/metaplay/cli/pkg/filesetwriter"
 	"github.com/metaplay/cli/pkg/metaproj"
 	"github.com/metaplay/cli/pkg/portalapi"
 	"github.com/metaplay/cli/pkg/styles"
@@ -23,7 +26,7 @@ import (
 )
 
 // The first SDK release whose Unity editor matches environments by human ID, which is what this command writes.
-const minSdkMajorVersionEnvironmentConfigs = 34
+var minSdkVersionEnvironmentConfigs = version.Must(version.NewVersion("34.0.0-0"))
 
 // Command for writing the client configs of the project's environments into the Unity project's
 // EnvironmentConfigs.json, from the Metaplay Portal.
@@ -55,6 +58,8 @@ func init() {
 			  Its other settings, such as log levels and your game's own fields, are kept.
 			- An entry in the format from before Release 34 that points to the environment's game server
 			  takes the environment's human ID as its Id.
+			- If both such an old-format entry and an entry with the human ID exist, neither is changed and the
+			  environment is reported, so you can remove the one you do not need.
 
 			Only the environments you can access are written. An environment whose config is not available is
 			reported and its entry is left as it is. Entries for other environments, such as offline and
@@ -85,10 +90,6 @@ func init() {
 }
 
 func (o *updateEnvironmentConfigsOpts) Prepare(cmd *cobra.Command, args []string) error {
-	if filepath.IsAbs(o.flagUnityProject) || strings.Contains(o.flagUnityProject, "..") {
-		return clierrors.NewUsageErrorf("Invalid --unity-project path %q", o.flagUnityProject).
-			WithSuggestion("Give the Unity project's path relative to the project directory")
-	}
 	return nil
 }
 
@@ -97,7 +98,21 @@ func (o *updateEnvironmentConfigsOpts) Run(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	configPath, err := environmentConfigsPath(project, o.flagUnityProject)
+	sdkMetadata, err := project.SdkMetadata()
+	if err != nil {
+		return err
+	}
+	if sdkMetadata.SdkVersion.LessThan(minSdkVersionEnvironmentConfigs) {
+		return clierrors.Newf("Metaplay SDK Release 34 or later is required, this project uses %s", sdkMetadata.SdkVersion).
+			WithSuggestion("Contact Metaplay support to configure your environments in Unity")
+	}
+
+	// Check the file before logging in, so a problem with it does not wait for a login.
+	unityDir, err := o.resolveUnityProject(project)
+	if err != nil {
+		return err
+	}
+	path, original, err := readEnvironmentConfigs(unityDir)
 	if err != nil {
 		return err
 	}
@@ -119,75 +134,37 @@ func (o *updateEnvironmentConfigsOpts) Run(cmd *cobra.Command) error {
 	if err != nil {
 		return clierrors.Wrap(err, "Failed to fetch the environment configs from the Metaplay Portal")
 	}
-	return o.writeEnvironmentConfigs(configPath, response)
+	return o.writeEnvironmentConfigs(cmd.Context(), path, original, response)
 }
 
-// environmentConfigsPath checks that the project can take environment configs from this command, and returns
-// the path of its EnvironmentConfigs.json.
-func environmentConfigsPath(project *metaproj.MetaplayProject, unityProject string) (string, error) {
-	sdkMetadata, err := project.SdkMetadata()
+// resolveUnityProject returns the directory of the Unity project to write into: the one given with --unity-project,
+// or else the one Unity project in the project directory that has environment configs. It refuses to guess between
+// several, since writing into the wrong one would go unnoticed.
+func (o *updateEnvironmentConfigsOpts) resolveUnityProject(project *metaproj.MetaplayProject) (string, error) {
+	if o.flagUnityProject != "" {
+		if err := validateUnityProjectPath(project.RelativeDir, o.flagUnityProject); err != nil {
+			return "", clierrors.WrapUsageError(err, "Invalid --unity-project path")
+		}
+		return filepath.Join(project.RelativeDir, o.flagUnityProject), nil
+	}
+
+	unityProjects, err := findUnityProjectPaths(project.RelativeDir, 0, project.GetSdkRootDir())
 	if err != nil {
-		return "", err
+		return "", clierrors.Wrapf(err, "Failed to look for the Unity project in %s", project.RelativeDir)
 	}
-	if sdkMetadata.SdkVersion.Segments()[0] < minSdkMajorVersionEnvironmentConfigs {
-		return "", clierrors.Newf("Metaplay SDK Release %d or later is required, this project uses %s", minSdkMajorVersionEnvironmentConfigs, sdkMetadata.SdkVersion).
-			WithSuggestion("Contact Metaplay support to configure your environments in Unity")
-	}
-
-	unityDir := filepath.Join(project.RelativeDir, unityProject)
-	if unityProject == "" {
-		unityDir, err = findEnvironmentConfigsProject(project.RelativeDir, project.GetSdkRootDir())
-		if err != nil {
-			return "", err
-		}
-	}
-
-	legacyPath := filepath.Join(unityDir, unityenvconfig.LegacyFilePath)
-	if _, err := os.Stat(legacyPath); err == nil {
-		return "", clierrors.Newf("Found environment configs in the old location %s", legacyPath).
-			WithSuggestion("Open the project in the Unity editor once, so the Metaplay SDK moves them to ProjectSettings/Metaplay")
-	}
-
-	path := filepath.Join(unityDir, unityenvconfig.FilePath)
-	if _, err := os.Stat(path); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return "", clierrors.Newf("No environment configs found at %s", path).
-				WithSuggestion("Open the project in the Unity editor once, so the Metaplay SDK creates the file")
-		}
-		return "", clierrors.Wrapf(err, "Failed to read %s", path)
-	}
-	return path, nil
-}
-
-// findEnvironmentConfigsProject finds the one Unity project under the project directory that holds environment
-// configs, skipping the Metaplay SDK's own samples. It refuses to guess between several, since writing into the
-// wrong one would go unnoticed.
-func findEnvironmentConfigsProject(projectDir, sdkDir string) (string, error) {
 	var found []string
-	err := filepath.WalkDir(projectDir, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if !entry.IsDir() {
-			return nil
-		}
-		if path != projectDir && (strings.HasPrefix(entry.Name(), ".") || entry.Name() == "Library" || entry.Name() == "node_modules" || filepath.Clean(path) == filepath.Clean(sdkDir)) {
-			return filepath.SkipDir
-		}
+	for _, relPath := range unityProjects {
+		dir := filepath.Join(project.RelativeDir, relPath)
 		for _, file := range []string{unityenvconfig.FilePath, unityenvconfig.LegacyFilePath} {
-			if _, err := os.Stat(filepath.Join(path, file)); err == nil {
-				found = append(found, path)
-				return filepath.SkipDir
+			if _, err := os.Stat(filepath.Join(dir, file)); err == nil {
+				found = append(found, dir)
+				break
 			}
 		}
-		return nil
-	})
-	if err != nil {
-		return "", clierrors.Wrapf(err, "Failed to look for the Unity project in %s", projectDir)
 	}
 	switch len(found) {
 	case 0:
-		return "", clierrors.Newf("No Unity project with environment configs found in %s", projectDir).
+		return "", clierrors.Newf("No Unity project with environment configs found in %s", project.RelativeDir).
 			WithSuggestion("Open the Unity project in the Unity editor once, so the Metaplay SDK creates ProjectSettings/Metaplay/EnvironmentConfigs.json, or pick it with --unity-project=<path>")
 	case 1:
 		return found[0], nil
@@ -197,67 +174,97 @@ func findEnvironmentConfigsProject(projectDir, sdkDir string) (string, error) {
 	}
 }
 
-// writeEnvironmentConfigs applies the Portal's configs to the file. An environment the Portal reports no
-// complete config for is skipped, so its entry keeps whatever it held before.
-func (o *updateEnvironmentConfigsOpts) writeEnvironmentConfigs(path string, response *portalapi.ListProjectClientConfigsResponse) error {
-	environments, unavailable := environmentsFromPortal(response)
-	skipped := len(unavailable)
-	for _, skip := range unavailable {
-		log.Warn().Msgf("  %s %s: not updated, %s", styles.RenderWarning("!"), styles.RenderTechnical(skip.humanID), skip.reason)
+// readEnvironmentConfigs reads and checks the Unity project's EnvironmentConfigs.json.
+func readEnvironmentConfigs(unityDir string) (string, []byte, error) {
+	legacyPath := filepath.Join(unityDir, unityenvconfig.LegacyFilePath)
+	if _, err := os.Stat(legacyPath); err == nil {
+		return "", nil, clierrors.Newf("Found environment configs in the old location %s", legacyPath).
+			WithSuggestion("Open the project in the Unity editor once, so the Metaplay SDK moves them to ProjectSettings/Metaplay")
 	}
 
-	original, err := os.ReadFile(path)
-	if err != nil {
-		return clierrors.Wrapf(err, "Failed to read %s", path)
+	path := filepath.Join(unityDir, unityenvconfig.FilePath)
+	contents, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil, clierrors.Newf("No environment configs found at %s", path).
+			WithSuggestion("Open the project in the Unity editor once, so the Metaplay SDK creates the file")
+	} else if err != nil {
+		return "", nil, clierrors.Wrapf(err, "Failed to read %s", path)
 	}
-	updated, changes, err := unityenvconfig.Apply(original, environments)
-	if err != nil {
-		return clierrors.Wrapf(err, "Failed to update %s", path).
+	if _, _, err := unityenvconfig.Apply(contents, nil); err != nil {
+		return "", nil, clierrors.Wrapf(err, "Failed to read %s", path).
 			WithSuggestion("Check that the file is valid JSON, for example by opening the project in the Unity editor")
 	}
+	return path, contents, nil
+}
 
-	migrated := 0
-	for _, change := range changes {
-		id := styles.RenderTechnical(change.HumanID)
-		switch change.Outcome {
-		case unityenvconfig.Added:
-			log.Info().Msgf("  %s %s: added", styles.RenderSuccess("+"), id)
-		case unityenvconfig.Updated:
-			log.Info().Msgf("  %s %s: updated", styles.RenderSuccess("*"), id)
-		case unityenvconfig.Migrated:
-			log.Info().Msgf("  %s %s: updated, and renamed from %s", styles.RenderSuccess("*"), id, styles.RenderTechnical(change.PreviousID))
-			migrated++
-		case unityenvconfig.Unchanged:
-			log.Info().Msgf("  %s %s: up to date", styles.RenderMuted("="), id)
-		case unityenvconfig.Conflict:
-			log.Warn().Msgf("  %s %s: not updated, because both %s and %s point to its game server. Remove the one you do not need in the Unity editor, and run this again",
-				styles.RenderWarning("!"), id, styles.RenderTechnical(change.PreviousID), id)
-			skipped++
-		}
+// writeEnvironmentConfigs applies the Portal's configs to the file. An environment the Portal reports no
+// complete config for is skipped, so its entry keeps whatever it held before.
+func (o *updateEnvironmentConfigsOpts) writeEnvironmentConfigs(ctx context.Context, path string, original []byte, response *portalapi.ListProjectClientConfigsResponse) error {
+	environments, unavailable := environmentsFromPortal(response)
+	for _, skip := range unavailable {
+		log.Warn().Msgf("  %s %s: not updated, %s", styles.RenderWarning("!"), styles.RenderTechnical(skip.humanID), skip.reason)
 	}
 	if len(response.Environments) == 0 {
 		log.Info().Msg(styles.RenderMuted("You can access no environments in this project."))
 	}
 
-	log.Info().Msg("")
-	if string(updated) == string(original) {
-		log.Info().Msgf("%s is up to date.", styles.RenderTechnical(path))
-	} else if o.flagDryRun {
-		log.Info().Msgf("Dry run: %s was not written.", styles.RenderTechnical(path))
-	} else {
-		if err := writeFileReplacing(path, updated); err != nil {
-			return clierrors.Wrapf(err, "Failed to write %s", path)
+	updated, changes, err := unityenvconfig.Apply(original, environments)
+	if err != nil {
+		return clierrors.Wrapf(err, "Failed to update %s", path)
+	}
+	skipped := len(unavailable)
+	migrated := false
+	for _, change := range changes {
+		logEnvironmentConfigChange(change)
+		if change.Outcome == unityenvconfig.Conflict {
+			skipped++
 		}
-		log.Info().Msg(styles.RenderSuccess(fmt.Sprintf("✅ Updated %s", path)))
+		migrated = migrated || change.Outcome == unityenvconfig.Migrated
+	}
+
+	log.Info().Msg("")
+	switch {
+	case bytes.Equal(updated, original):
+		log.Info().Msgf("%s is up to date.", styles.RenderTechnical(path))
+	case o.flagDryRun:
+		log.Info().Msgf("Dry run: %s was not written.", styles.RenderTechnical(path))
+	default:
+		plan := filesetwriter.NewPlan(tui.IsInteractiveMode()).AddUpdate(path, updated, 0o644, "update environment configs")
+		if err := plan.Scan(); err != nil {
+			return err
+		}
+		if err := plan.WaitForWritable(ctx, false); err != nil {
+			return err
+		}
+		if err := plan.Execute(); err != nil {
+			return err
+		}
 		log.Info().Msg(styles.RenderMuted("If the Environment Configs window is open in the Unity editor, click 'Refresh Editor From File'."))
 	}
-	if migrated > 0 {
+	if migrated {
 		log.Info().Msg(styles.RenderMuted("A renamed environment that was your active one must be selected again in the Unity editor."))
 	}
 	if skipped > 0 {
 		log.Warn().Msgf("%d environment(s) were not updated, see above.", skipped)
 	}
 	return nil
+}
+
+func logEnvironmentConfigChange(change unityenvconfig.Change) {
+	id := styles.RenderTechnical(change.HumanID)
+	switch change.Outcome {
+	case unityenvconfig.Added:
+		log.Info().Msgf("  %s %s: added", styles.RenderSuccess("+"), id)
+	case unityenvconfig.Updated:
+		log.Info().Msgf("  %s %s: updated", styles.RenderSuccess("*"), id)
+	case unityenvconfig.Migrated:
+		log.Info().Msgf("  %s %s: updated, and renamed from %s", styles.RenderSuccess("*"), id, styles.RenderTechnical(change.PreviousID))
+	case unityenvconfig.Unchanged:
+		log.Info().Msgf("  %s %s: up to date", styles.RenderMuted("="), id)
+	case unityenvconfig.Conflict:
+		log.Warn().Msgf("  %s %s: not updated, because both %s and %s point to its game server. Remove the one you do not need in the Unity editor, and run this again",
+			styles.RenderWarning("!"), id, styles.RenderTechnical(change.PreviousID), id)
+	}
 }
 
 // unavailableEnvironment is an environment the Portal reports no complete config for.
@@ -312,29 +319,4 @@ func derefString(value *string) string {
 		return ""
 	}
 	return *value
-}
-
-// writeFileReplacing writes the file through a temporary file in the same directory, so a failed write never
-// leaves it half written. The file keeps its permissions.
-func writeFileReplacing(path string, data []byte) error {
-	info, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	temp, err := os.CreateTemp(filepath.Dir(path), ".EnvironmentConfigs-*.json")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(temp.Name()) }()
-	if _, err := temp.Write(data); err != nil {
-		_ = temp.Close()
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(temp.Name(), info.Mode().Perm()); err != nil {
-		return err
-	}
-	return os.Rename(temp.Name(), path)
 }

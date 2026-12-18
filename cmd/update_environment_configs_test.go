@@ -5,12 +5,14 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/metaplay/cli/pkg/metaproj"
 	"github.com/metaplay/cli/pkg/portalapi"
 )
 
@@ -71,7 +73,7 @@ func TestWriteEnvironmentConfigs_LeavesUnreadableEntriesAlone(t *testing.T) {
 		{"environmentId": "no-role", "name": "Prod", "environmentType": "production", "unavailableReason": "You have no role on this environment"}
 	]}`)
 
-	if err := (&updateEnvironmentConfigsOpts{}).writeEnvironmentConfigs(path, response); err != nil {
+	if err := (&updateEnvironmentConfigsOpts{}).writeEnvironmentConfigs(context.Background(), path, []byte(original), response); err != nil {
 		t.Fatal(err)
 	}
 	written, _ := os.ReadFile(path)
@@ -90,14 +92,14 @@ func TestWriteEnvironmentConfigs_DryRunWritesNothing(t *testing.T) {
 		{"environmentId": "lovely-wombats", "name": "Dev", "environmentType": "development", "clientConfig": `+completeClientConfig+`}
 	]}`)
 
-	if err := (&updateEnvironmentConfigsOpts{flagDryRun: true}).writeEnvironmentConfigs(path, response); err != nil {
+	if err := (&updateEnvironmentConfigsOpts{flagDryRun: true}).writeEnvironmentConfigs(context.Background(), path, []byte(original), response); err != nil {
 		t.Fatal(err)
 	}
 	if written, _ := os.ReadFile(path); string(written) != original {
 		t.Fatalf("dry run wrote the file:\n%s", written)
 	}
 
-	if err := (&updateEnvironmentConfigsOpts{}).writeEnvironmentConfigs(path, response); err != nil {
+	if err := (&updateEnvironmentConfigsOpts{}).writeEnvironmentConfigs(context.Background(), path, []byte(original), response); err != nil {
 		t.Fatal(err)
 	}
 	written, _ := os.ReadFile(path)
@@ -106,5 +108,47 @@ func TestWriteEnvironmentConfigs_DryRunWritesNothing(t *testing.T) {
 	}
 	if info, _ := os.Stat(path); info.Mode().Perm() != 0o644 {
 		t.Fatalf("mode = %v", info.Mode().Perm())
+	}
+}
+
+func makeUnityProject(t *testing.T, dir string, withConfigs bool) {
+	t.Helper()
+	for _, sub := range []string{"Assets", "ProjectSettings/Metaplay", "Packages"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Packages", "manifest.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if withConfigs {
+		if err := os.WriteFile(filepath.Join(dir, "ProjectSettings", "Metaplay", "EnvironmentConfigs.json"), []byte("[]"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestResolveUnityProject(t *testing.T) {
+	root := t.TempDir()
+	project := &metaproj.MetaplayProject{RelativeDir: root, Config: metaproj.ProjectConfig{SdkRootDir: "MetaplaySDK"}}
+	makeUnityProject(t, filepath.Join(root, "MetaplaySDK", "Samples", "Idler"), true) // The SDK's own sample.
+	makeUnityProject(t, filepath.Join(root, "Tools", "Viewer"), false)                // No environment configs.
+	makeUnityProject(t, filepath.Join(root, "Game"), true)
+
+	dir, err := (&updateEnvironmentConfigsOpts{}).resolveUnityProject(project)
+	if err != nil || dir != filepath.Join(root, "Game") {
+		t.Fatalf("dir = %q, err = %v", dir, err)
+	}
+
+	makeUnityProject(t, filepath.Join(root, "Other"), true)
+	if _, err := (&updateEnvironmentConfigsOpts{}).resolveUnityProject(project); err == nil {
+		t.Fatal("expected an error with two Unity projects")
+	}
+	dir, err = (&updateEnvironmentConfigsOpts{flagUnityProject: "Other"}).resolveUnityProject(project)
+	if err != nil || dir != filepath.Join(root, "Other") {
+		t.Fatalf("dir = %q, err = %v", dir, err)
+	}
+	if _, err := (&updateEnvironmentConfigsOpts{flagUnityProject: "../outside"}).resolveUnityProject(project); err == nil {
+		t.Fatal("expected an error for a path outside the project")
 	}
 }

@@ -112,14 +112,6 @@ func decode(t *testing.T, file []byte) []map[string]any {
 	return entries
 }
 
-func outcomes(changes []Change) []Outcome {
-	result := make([]Outcome, len(changes))
-	for i, change := range changes {
-		result[i] = change.Outcome
-	}
-	return result
-}
-
 func TestMigratesOldFormatEntryAndKeepsEverythingElse(t *testing.T) {
 	out, changes, err := Apply([]byte(sampleFile), []Environment{environment("tough-falcons")})
 	if err != nil {
@@ -206,7 +198,7 @@ func TestAddsNewEntryAtTheEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if outcomes(changes)[0] != Added {
+	if changes[0].Outcome != Added {
 		t.Fatalf("unexpected changes %+v", changes)
 	}
 	if !strings.HasSuffix(string(out), "]\n") {
@@ -217,7 +209,7 @@ func TestAddsNewEntryAtTheEnd(t *testing.T) {
 		t.Fatalf("expected 3 entries, got %d", len(entries))
 	}
 	added := entries[2]
-	if added["Version"] != float64(2) || added["Id"] != "new-env" || added["Description"] != "" {
+	if added["Version"] != float64(2) || added["Id"] != "new-env" || added["Description"] != nil {
 		t.Fatalf("unexpected new entry %+v", added)
 	}
 	if _, ok := added["MyExtendedInt"]; ok {
@@ -240,7 +232,7 @@ func TestUpdatesEntryByHumanID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if outcomes(changes)[0] != Updated {
+	if changes[0].Outcome != Updated {
 		t.Fatalf("unexpected changes %+v", changes)
 	}
 	entry := decode(t, out)[1]
@@ -309,5 +301,30 @@ func TestValidate(t *testing.T) {
 		if env.Validate() == nil {
 			t.Errorf("%s: expected an error", name)
 		}
+	}
+}
+
+func TestRefusesNullFile(t *testing.T) {
+	if _, _, err := Apply([]byte("null"), nil); err == nil {
+		t.Fatal("expected an error for a null file")
+	}
+}
+
+func TestMigratesVersionWrittenAsString(t *testing.T) {
+	file := `[{"Version":"1","Id":"old","ConnectionEndpointConfig":{"ServerHost":"tough-falcons.p1.example"}}]`
+	_, changes, err := Apply([]byte(file), []Environment{environment("tough-falcons")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changes[0].Outcome != Migrated {
+		t.Fatalf("outcome = %v", changes[0].Outcome)
+	}
+}
+
+func TestRefusesInvalidEnvironment(t *testing.T) {
+	env := environment("tough-falcons")
+	env.ServerPorts = nil
+	if _, _, err := Apply([]byte("[]"), []Environment{env}); err == nil {
+		t.Fatal("expected an error for an environment without ports")
 	}
 }

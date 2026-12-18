@@ -6,8 +6,11 @@
 // Release 34 or later: the ProjectSettings/Metaplay/EnvironmentConfigs.json file.
 //
 // It applies the same changes the Unity editor applies when an environment's config is pasted into its
-// Environment Configs window, and nothing else. Every key it does not own is kept as it was, including the
-// game's own fields, and an entry it does not update keeps its exact bytes. It never removes an entry.
+// Environment Configs window, with two differences: an entry's own ClientLoggingConfig is kept, and an
+// environment that both an old-format entry and an entry with its human ID point to is left alone instead of
+// becoming a duplicate. Every key it does not own is kept with its value and in its place, including the game's
+// own fields. A changed file is written as the Unity editor writes it, so a file the editor wrote changes only
+// where an entry changed. It never removes an entry.
 package unityenvconfig
 
 import (
@@ -17,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -76,7 +80,7 @@ func (env Environment) Validate() error {
 	if len(env.ServerPorts) == 0 {
 		return errors.New("no server ports")
 	}
-	for _, port := range append(append([]int{}, env.ServerPorts...), env.WebSocketPorts...) {
+	for _, port := range slices.Concat(env.ServerPorts, env.WebSocketPorts) {
 		if port < 1 || port > 65535 {
 			return fmt.Errorf("invalid port %d", port)
 		}
@@ -111,7 +115,8 @@ type Change struct {
 }
 
 // Apply writes each environment's config into the environment config file's contents, as pasting it into
-// the Unity editor's Environment Configs window would. Call Validate on each environment first.
+// the Unity editor's Environment Configs window would. It refuses an environment that fails Validate, so an
+// incomplete config is never written.
 //
 // It returns the file's new contents, which are the input bytes themselves when nothing changed, and one
 // Change for each environment, in order.
@@ -121,20 +126,25 @@ func Apply(file []byte, environments []Environment) ([]byte, []Change, error) {
 		return nil, nil, err
 	}
 
+	for _, env := range environments {
+		if err := env.Validate(); err != nil {
+			return nil, nil, fmt.Errorf("environment %s: %w", env.HumanID, err)
+		}
+	}
+
 	changes := make([]Change, 0, len(environments))
 	changed := false
 	for _, env := range environments {
-		change, err := apply(&entries, env)
-		if err != nil {
-			return nil, nil, fmt.Errorf("environment %s: %w", env.HumanID, err)
+		change, added := apply(entries, env)
+		if added != nil {
+			entries = append(entries, added)
 		}
 		changes = append(changes, change)
-		changed = changed || change.Outcome == Updated || change.Outcome == Migrated || change.Outcome == Added
+		changed = changed || change.Outcome.changesFile()
 	}
 	if !changed {
 		return file, changes, nil
 	}
-
 	out, err := render(entries, file)
 	if err != nil {
 		return nil, nil, err
@@ -142,28 +152,15 @@ func Apply(file []byte, environments []Environment) ([]byte, []Change, error) {
 	return out, changes, nil
 }
 
-func apply(entries *[]*entry, env Environment) (Change, error) {
-	connection, err := marshal(connectionEndpointConfig(env))
-	if err != nil {
-		return Change{}, err
-	}
-	gameConfigBuildAPI, err := marshal(clientGameConfigBuildAPIConfig(env))
-	if err != nil {
-		return Change{}, err
-	}
-	displayName, err := marshal(env.DisplayName)
-	if err != nil {
-		return Change{}, err
-	}
-	humanID, err := marshal(env.HumanID)
-	if err != nil {
-		return Change{}, err
-	}
+func (o Outcome) changesFile() bool {
+	return o == Updated || o == Migrated || o == Added
+}
 
-	// Match as the Unity editor does: first an old-format entry for the same server host, then the human ID.
-	byID := -1
-	byHost := -1
-	for i, e := range *entries {
+// apply finds the environment's entry as the Unity editor does: first an old-format entry for the same server
+// host, then the entry with the human ID. It updates that entry in place, or returns a new one to append.
+func apply(entries []*entry, env Environment) (Change, *entry) {
+	byID, byHost := -1, -1
+	for i, e := range entries {
 		if byID < 0 && e.id() == env.HumanID {
 			byID = i
 		}
@@ -172,48 +169,48 @@ func apply(entries *[]*entry, env Environment) (Change, error) {
 		}
 	}
 
+	change := Change{HumanID: env.HumanID, Outcome: Unchanged}
 	switch {
 	case byHost >= 0 && byID >= 0 && byHost != byID:
-		return Change{HumanID: env.HumanID, Outcome: Conflict, PreviousID: (*entries)[byHost].id()}, nil
+		return Change{HumanID: env.HumanID, Outcome: Conflict, PreviousID: entries[byHost].id()}, nil
 
 	case byHost >= 0:
-		e := (*entries)[byHost]
+		e := entries[byHost]
 		previous := e.id()
 		updated := e.set("Version", json.RawMessage("2"))
-		updated = e.set("Id", humanID) || updated
-		updated = e.set("DisplayName", displayName) || updated
-		updated = e.set("ConnectionEndpointConfig", connection) || updated
-		updated = e.setIfMissing("ClientLoggingConfig", defaultClientLoggingConfig) || updated
-		updated = e.set("ClientGameConfigBuildApiConfig", gameConfigBuildAPI) || updated
-		if !updated {
-			return Change{HumanID: env.HumanID, Outcome: Unchanged}, nil
+		updated = e.set("Id", mustMarshal(env.HumanID)) || updated
+		if setOwned(e, env) || updated {
+			change.Outcome, change.PreviousID = Migrated, previous
 		}
-		return Change{HumanID: env.HumanID, Outcome: Migrated, PreviousID: previous}, nil
+		return change, nil
 
 	case byID >= 0:
-		e := (*entries)[byID]
-		updated := e.set("DisplayName", displayName)
-		updated = e.set("ConnectionEndpointConfig", connection) || updated
-		updated = e.setIfMissing("ClientLoggingConfig", defaultClientLoggingConfig) || updated
-		updated = e.set("ClientGameConfigBuildApiConfig", gameConfigBuildAPI) || updated
-		if !updated {
-			return Change{HumanID: env.HumanID, Outcome: Unchanged}, nil
+		if setOwned(entries[byID], env) {
+			change.Outcome = Updated
 		}
-		return Change{HumanID: env.HumanID, Outcome: Updated}, nil
+		return change, nil
 
 	default:
 		// The game's own fields and GameConfigMutationDetection are left out, so the SDK's defaults apply.
 		e := &entry{values: map[string]json.RawMessage{}}
 		e.set("Version", json.RawMessage("2"))
-		e.set("Id", humanID)
-		e.set("DisplayName", displayName)
-		e.set("Description", json.RawMessage(`""`))
-		e.set("ConnectionEndpointConfig", connection)
-		e.set("ClientLoggingConfig", defaultClientLoggingConfig)
-		e.set("ClientGameConfigBuildApiConfig", gameConfigBuildAPI)
-		*entries = append(*entries, e)
-		return Change{HumanID: env.HumanID, Outcome: Added}, nil
+		e.set("Id", mustMarshal(env.HumanID))
+		e.set("DisplayName", mustMarshal(env.DisplayName))
+		e.set("Description", json.RawMessage("null"))
+		setOwned(e, env)
+		change.Outcome = Added
+		return change, e
 	}
+}
+
+// setOwned writes the settings a paste from the Portal owns into the entry, and reports whether any changed.
+// An entry's own logging config is kept, so a developer's log level overrides survive.
+func setOwned(e *entry, env Environment) bool {
+	updated := e.set("DisplayName", mustMarshal(env.DisplayName))
+	updated = e.set("ConnectionEndpointConfig", mustMarshal(connectionEndpointConfig(env))) || updated
+	updated = e.setIfMissing("ClientLoggingConfig", defaultClientLoggingConfig) || updated
+	updated = e.set("ClientGameConfigBuildApiConfig", mustMarshal(clientGameConfigBuildAPIConfig(env))) || updated
+	return updated
 }
 
 // The structs below follow the SDK's C# types: their field order is the order the Unity editor writes.
@@ -294,14 +291,16 @@ func clientGameConfigBuildAPIConfig(env Environment) gameConfigBuildAPIConfig {
 }
 
 // marshal encodes a value as compact JSON, escaping no HTML characters, as the Unity editor's serializer does.
-func marshal(value any) (json.RawMessage, error) {
+// mustMarshal encodes a value as the Unity editor writes it, without HTML escaping. It is only given strings and
+// the structs above, which always encode.
+func mustMarshal(value any) json.RawMessage {
 	var buf bytes.Buffer
 	encoder := json.NewEncoder(&buf)
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(value); err != nil {
-		return nil, err
+		panic(err)
 	}
-	return bytes.TrimRight(buf.Bytes(), "\n"), nil
+	return bytes.TrimRight(buf.Bytes(), "\n")
 }
 
 // entry is one environment's object in the file, with its keys in their original order.
@@ -341,11 +340,16 @@ func (e *entry) version() int {
 	if !ok {
 		return 1
 	}
-	var version int
-	if err := json.Unmarshal(raw, &version); err != nil {
+	// Newtonsoft also reads a version written as a string.
+	var version json.Number
+	if err := json.Unmarshal(bytes.Trim(raw, `"`), &version); err != nil {
 		return 0
 	}
-	return version
+	parsed, err := version.Int64()
+	if err != nil {
+		return 0
+	}
+	return int(parsed)
 }
 
 func (e *entry) serverHost() string {
@@ -368,6 +372,9 @@ func parseEntries(file []byte) ([]*entry, error) {
 	var raws []json.RawMessage
 	if err := json.Unmarshal(bytes.TrimPrefix(file, utf8BOM), &raws); err != nil {
 		return nil, fmt.Errorf("expected a JSON array of environment configs: %w", err)
+	}
+	if raws == nil {
+		return nil, errors.New("expected a JSON array of environment configs, found null")
 	}
 	entries := make([]*entry, 0, len(raws))
 	for i, raw := range raws {
@@ -414,9 +421,9 @@ func parseEntry(raw json.RawMessage) (*entry, error) {
 	return e, nil
 }
 
-// render writes the entries as the Unity editor does: indented by two spaces, with LF line endings. Values
-// are written as they were read, so an entry nothing changed keeps its bytes. A byte order mark or a final
-// newline in the original file is kept.
+// render writes the entries as the Unity editor does: indented by two spaces, with LF line endings. Values are
+// written as they were read, so in a file the editor wrote, an entry nothing changed keeps its bytes. A byte order
+// mark or a final newline in the original file is kept.
 func render(entries []*entry, original []byte) ([]byte, error) {
 	var compact bytes.Buffer
 	compact.WriteByte('[')
@@ -429,11 +436,7 @@ func render(entries []*entry, original []byte) ([]byte, error) {
 			if j > 0 {
 				compact.WriteByte(',')
 			}
-			name, err := marshal(key)
-			if err != nil {
-				return nil, err
-			}
-			compact.Write(name)
+			compact.Write(mustMarshal(key))
 			compact.WriteByte(':')
 			if err := json.Compact(&compact, e.values[key]); err != nil {
 				return nil, err
