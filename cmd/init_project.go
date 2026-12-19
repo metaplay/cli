@@ -21,9 +21,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Support initializing projects with SDK versions up to this version.
-// Only enforced when downloading the SDK from the portal.
-var latestSupportedSdkVersion = version.Must(version.NewVersion("39.999.999"))
+// The newest SDK version this CLI supports: projects are initialized and updated only up to it, when
+// the SDK is downloaded from the portal, and the images of projects on the SDK's NuGet packages are
+// built only up to it.
+var latestSupportedSdkVersion = version.Must(version.NewVersion("40.999.999"))
 
 type initProjectOpts struct {
 	flagProjectID          string // Human ID of the project.

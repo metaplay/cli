@@ -42,7 +42,8 @@ func init() {
 		Long: renderLong(o, `
 			Update the Metaplay SDK in your project to a newer version.
 
-			This command reads the current SDK version from MetaplaySDK/version.yaml,
+			This command reads the current SDK version from MetaplaySDK/version.yaml, or
+			sdkVersion in metaplay-project.yaml for a project on the SDK's NuGet packages,
 			fetches available versions from the Metaplay portal, and offers update options:
 			- Latest minor version within your current major release (e.g., 34.1 -> 34.3)
 			- Latest version in the next major release (e.g., 34.x -> 35.2)
@@ -136,6 +137,11 @@ func (o *updateSdkOpts) Run(cmd *cobra.Command) error {
 		return fmt.Errorf("failed to load project config: %w", err)
 	}
 	printProjectLoadWarnings(projectConfig)
+
+	// A project on the SDK's NuGet packages has no MetaplaySDK directory to replace.
+	if projectConfig.SdkVersion != nil {
+		return o.runForSdkPackages(ctx, projectDir, projectConfig.SdkVersion)
+	}
 
 	// Resolve SDK root directory
 	sdkRootDir := filepath.Join(projectDir, projectConfig.SdkRootDir)
@@ -363,7 +369,13 @@ func (o *updateSdkOpts) Run(cmd *cobra.Command) error {
 	// Success message and release notes
 	log.Info().Msg("")
 	log.Info().Msg(styles.RenderSuccess(fmt.Sprintf("✅ SDK updated successfully to version %s!", targetVersion.Version)))
+	printSdkReleaseNotes(targetVersion, currentVersion)
+	return nil
+}
 
+// printSdkReleaseNotes points to the release notes of the SDK version updated to, and to its
+// migration guide after a major version update.
+func printSdkReleaseNotes(targetVersion *portalapi.SdkVersionInfo, currentVersion *version.Version) {
 	// Check if this was a major version update
 	targetParsed, _ := version.NewVersion(targetVersion.Version)
 	isMajorUpdate := targetParsed != nil && targetParsed.Segments()[0] > currentVersion.Segments()[0]
@@ -381,8 +393,6 @@ func (o *updateSdkOpts) Run(cmd *cobra.Command) error {
 		log.Info().Msg("")
 		log.Info().Msg(styles.RenderPrompt("This is a major release update. Follow the migration guide in the release notes!"))
 	}
-
-	return nil
 }
 
 // What the SDK update does with MetaplaySDK/PrebuiltDashboard/.

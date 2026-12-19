@@ -64,10 +64,10 @@ func newLLMDocsClient() (*llmDocsClient, *llmdocsclient.RequestMetadata, error) 
 		if id := project.Config.ProjectHumanID; id != "" {
 			reqMeta.ProjectId = &id
 		}
-		if sdkMetadata, err := project.SdkMetadata(); err != nil {
+		if sdkVersion, err := project.SdkVersion(); err != nil {
 			log.Debug().Msgf("llm-docs: skipping SDK version, SDK metadata failed to load: %v", err)
 		} else {
-			v := sdkMetadata.SdkVersion.String()
+			v := sdkVersion.String()
 			reqMeta.SdkVersion = &v
 		}
 	}

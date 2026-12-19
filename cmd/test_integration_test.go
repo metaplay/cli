@@ -14,21 +14,25 @@ func TestSelectIntegrationTests(t *testing.T) {
 		name                string
 		requested           []string
 		usesCustomDashboard bool
+		usesSdkPackages     bool
 		want                []string
 		wantSkipped         bool
 		wantErr             bool
 	}{
-		{"all with custom dashboard", nil, true, []string{"bots", "dashboard", "system"}, false, false},
-		{"all without custom dashboard", nil, false, []string{"bots", "system"}, true, false},
-		{"one", []string{"bots"}, true, []string{"bots"}, false, false},
-		{"several in fixed order", []string{"system", "bots"}, true, []string{"bots", "system"}, false, false},
-		{"bots and dashboard", []string{"bots", "dashboard"}, true, []string{"bots", "dashboard"}, false, false},
-		{"requested dashboard without custom dashboard", []string{"bots", "dashboard"}, false, nil, false, true},
-		{"unrequested dashboard is not skipped", []string{"bots"}, false, []string{"bots"}, false, false},
+		{"all with custom dashboard", nil, true, false, []string{"bots", "dashboard", "system"}, false, false},
+		{"all without custom dashboard", nil, false, false, []string{"bots", "system"}, true, false},
+		{"one", []string{"bots"}, true, false, []string{"bots"}, false, false},
+		{"several in fixed order", []string{"system", "bots"}, true, false, []string{"bots", "system"}, false, false},
+		{"bots and dashboard", []string{"bots", "dashboard"}, true, false, []string{"bots", "dashboard"}, false, false},
+		{"requested dashboard without custom dashboard", []string{"bots", "dashboard"}, false, false, nil, false, true},
+		{"unrequested dashboard is not skipped", []string{"bots"}, false, false, []string{"bots"}, false, false},
+		{"all on packages", nil, false, true, []string{"bots", "system"}, true, false},
+		{"all on packages with custom dashboard", nil, true, true, []string{"bots", "system"}, true, false},
+		{"requested dashboard on packages", []string{"dashboard"}, true, true, nil, false, true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			selected, skipped, err := selectIntegrationTests(test.requested, test.usesCustomDashboard)
+			selected, skipped, err := selectIntegrationTests(test.requested, test.usesCustomDashboard, test.usesSdkPackages)
 			if (err != nil) != test.wantErr {
 				t.Fatalf("err = %v, want error: %v", err, test.wantErr)
 			}
