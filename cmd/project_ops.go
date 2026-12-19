@@ -58,6 +58,10 @@ func findUnityProjectPaths(rootPath string, limit int, exclude ...string) ([]str
 	var found []string
 	err := filepath.WalkDir(rootPath, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
+			// A directory that cannot be read holds no project the command could write to anyway.
+			if path != rootPath && entry != nil && entry.IsDir() {
+				return filepath.SkipDir
+			}
 			return err
 		}
 		if !entry.IsDir() {

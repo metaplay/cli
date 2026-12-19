@@ -2263,6 +2263,33 @@
                         "tokenEndpoint",
                         "useStateParameter"
                       ]
+                    },
+                    "additionalZones": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "zone": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "serverHost": {
+                            "type": "string"
+                          },
+                          "cdnBaseUrl": {
+                            "type": "string"
+                          },
+                          "publicWebApiUrl": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "zone",
+                          "serverHost",
+                          "cdnBaseUrl",
+                          "publicWebApiUrl"
+                        ]
+                      }
                     }
                   },
                   "required": [
@@ -2274,6 +2301,20 @@
                     "publicWebApiUrl",
                     "adminApiBaseUrl",
                     "oauth2"
+                  ]
+                },
+                "unavailableKind": {
+                  "type": "string",
+                  "enum": [
+                    "no_role",
+                    "self_hosted",
+                    "legacy_stack",
+                    "incomplete",
+                    "not_connected",
+                    "unsupported",
+                    "invalid",
+                    "unavailable",
+                    "unreachable"
                   ]
                 },
                 "unavailableReason": {

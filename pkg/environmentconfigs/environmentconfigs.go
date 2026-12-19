@@ -34,16 +34,19 @@ var UnityLegacyFilePath = filepath.Join("Assets", "Resources", "Metaplay", "Edit
 
 // Environment is what a game client and the Unity editor need to reach one environment.
 type Environment struct {
-	HumanID         string
-	DisplayName     string
-	ServerHost      string
-	ServerPorts     []int
-	WebSocketPorts  []int
-	TLS             bool
-	CdnBaseURL      string
-	PublicWebAPIURL string
-	AdminAPIBaseURL string
-	OAuth2          OAuth2
+	HumanID     string
+	DisplayName string
+	ServerHost  string
+	// AdditionalServerHosts are the environment's game server names outside its stack's own domain. The client
+	// falls back to them when it cannot connect to ServerHost.
+	AdditionalServerHosts []string
+	ServerPorts           []int
+	WebSocketPorts        []int
+	TLS                   bool
+	CdnBaseURL            string
+	PublicWebAPIURL       string
+	AdminAPIBaseURL       string
+	OAuth2                OAuth2
 }
 
 // OAuth2 is how the Unity editor signs in to the environment's admin API.
@@ -101,9 +104,9 @@ const (
 	Migrated
 	// Added means the file had no entry for the environment, and one was appended.
 	Added
-	// Conflict means the file holds both an old-format entry for the environment's server host and an entry
-	// with its human ID. The Unity editor would migrate the first into a duplicate of the second, so neither
-	// is touched.
+	// Conflict means more than one entry is the environment's: an old-format entry for its server host and an
+	// entry with its human ID, or two old-format entries for its server host. Updating one would leave the other
+	// behind as a stale duplicate, so none is touched.
 	Conflict
 )
 
@@ -113,6 +116,14 @@ type Change struct {
 	Outcome Outcome
 	// PreviousID is the Id a Migrated entry had before, or the old-format entry's Id for a Conflict.
 	PreviousID string
+	// ConflictingID is the Id of the other entry of a Conflict.
+	ConflictingID string
+}
+
+// Check reports why the environment config file's contents cannot be read, or nil when they can.
+func Check(file []byte) error {
+	_, err := parseEntries(file)
+	return err
 }
 
 // Apply writes each environment's config into the environment config file's contents, as pasting it into
@@ -120,7 +131,7 @@ type Change struct {
 // incomplete config is never written.
 //
 // It returns the file's new contents, which are the input bytes themselves when nothing changed, and one
-// Change for each environment, in order. With no environments it only checks that the file can be read.
+// Change for each environment, in order.
 func Apply(file []byte, environments []Environment) ([]byte, []Change, error) {
 	entries, err := parseEntries(file)
 	if err != nil {
@@ -141,7 +152,7 @@ func Apply(file []byte, environments []Environment) ([]byte, []Change, error) {
 			entries = append(entries, added)
 		}
 		changes = append(changes, change)
-		changed = changed || change.Outcome.changesFile()
+		changed = changed || change.Outcome == Updated || change.Outcome == Migrated || change.Outcome == Added
 	}
 	if !changed {
 		return file, changes, nil
@@ -153,34 +164,42 @@ func Apply(file []byte, environments []Environment) ([]byte, []Change, error) {
 	return out, changes, nil
 }
 
-func (o Outcome) changesFile() bool {
-	return o == Updated || o == Migrated || o == Added
-}
-
 // apply finds the environment's entry as the Unity editor does: first an old-format entry for the same server
 // host, then the entry with the human ID. It updates that entry in place, or returns a new one to append.
 func apply(entries []*entry, env Environment) (Change, *entry) {
-	byID, byHost := -1, -1
+	byID, byHost, byHostAgain := -1, -1, -1
 	for i, e := range entries {
 		if byID < 0 && e.id() == env.HumanID {
 			byID = i
 		}
-		if byHost < 0 && e.version() == 1 && e.serverHost() == env.ServerHost {
-			byHost = i
+		if e.version() == 1 && e.serverHost() == env.ServerHost {
+			if byHost < 0 {
+				byHost = i
+			} else if byHostAgain < 0 {
+				byHostAgain = i
+			}
 		}
 	}
 
 	change := Change{HumanID: env.HumanID, Outcome: Unchanged}
 	switch {
+	case byHostAgain >= 0:
+		return Change{HumanID: env.HumanID, Outcome: Conflict, PreviousID: entries[byHost].id(), ConflictingID: entries[byHostAgain].id()}, nil
+
 	case byHost >= 0 && byID >= 0 && byHost != byID:
-		return Change{HumanID: env.HumanID, Outcome: Conflict, PreviousID: entries[byHost].id()}, nil
+		return Change{HumanID: env.HumanID, Outcome: Conflict, PreviousID: entries[byHost].id(), ConflictingID: env.HumanID}, nil
 
 	case byHost >= 0:
 		e := entries[byHost]
 		previous := e.id()
 		updated := e.set("Version", json.RawMessage("2"))
 		updated = e.set("Id", mustMarshal(env.HumanID)) || updated
-		if setOwned(e, env) || updated {
+		switch {
+		case !setOwned(e, env) && !updated:
+		case previous == env.HumanID:
+			// The entry already had the human ID, so only its format is new.
+			change.Outcome = Updated
+		default:
 			change.Outcome, change.PreviousID = Migrated, previous
 		}
 		return change, nil
@@ -259,10 +278,16 @@ func connectionEndpointConfig(env Environment) connectionEndpoint {
 	if len(env.WebSocketPorts) > 0 {
 		webSocketPort = env.WebSocketPorts[0]
 	}
-	// The first port is the primary one. The rest are reached through backup gateways on the same host.
+	// The first port on the server host is the primary gateway. The rest of its ports, and then every port on
+	// each additional host, are backup gateways.
 	backups := []serverGateway{}
 	for _, port := range env.ServerPorts[1:] {
 		backups = append(backups, serverGateway{ServerHost: env.ServerHost, ServerPort: port})
+	}
+	for _, host := range env.AdditionalServerHosts {
+		for _, port := range env.ServerPorts {
+			backups = append(backups, serverGateway{ServerHost: host, ServerPort: port})
+		}
 	}
 	return connectionEndpoint{
 		ServerHost:             env.ServerHost,

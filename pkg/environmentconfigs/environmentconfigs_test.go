@@ -6,6 +6,7 @@ package environmentconfigs
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -254,11 +255,58 @@ func TestConflictLeavesBothEntriesAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(changes) != 1 || changes[0].Outcome != Conflict || changes[0].PreviousID != "Development" {
+	if len(changes) != 1 || changes[0].Outcome != Conflict || changes[0].PreviousID != "Development" || changes[0].ConflictingID != "tough-falcons" {
 		t.Fatalf("unexpected changes %+v", changes)
 	}
 	if string(out) != file {
 		t.Fatal("a conflict must not change the file")
+	}
+}
+
+func TestTwoOldFormatEntriesForOneHostAreAConflict(t *testing.T) {
+	// Migrating the first would leave the second behind, and every later run would then report a conflict.
+	file := `[{"Id":"first","ConnectionEndpointConfig":{"ServerHost":"tough-falcons.p1.example"}},` +
+		`{"Id":"second","ConnectionEndpointConfig":{"ServerHost":"tough-falcons.p1.example"}}]`
+	out, changes, err := Apply([]byte(file), []Environment{environment("tough-falcons")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 1 || changes[0].Outcome != Conflict || changes[0].PreviousID != "first" || changes[0].ConflictingID != "second" {
+		t.Fatalf("unexpected changes %+v", changes)
+	}
+	if string(out) != file {
+		t.Fatal("a conflict must not change the file")
+	}
+}
+
+func TestOldFormatEntryWithTheHumanIDIsUpdatedNotRenamed(t *testing.T) {
+	file := `[{"Id":"tough-falcons","ConnectionEndpointConfig":{"ServerHost":"tough-falcons.p1.example"}}]`
+	_, changes, err := Apply([]byte(file), []Environment{environment("tough-falcons")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 1 || changes[0].Outcome != Updated || changes[0].PreviousID != "" {
+		t.Fatalf("unexpected changes %+v", changes)
+	}
+}
+
+func TestAdditionalServerHostsBecomeBackupGateways(t *testing.T) {
+	env := environment("new-env")
+	env.ServerPorts = []int{9339, 9340}
+	env.AdditionalServerHosts = []string{"new-env.other.example"}
+	out, _, err := Apply([]byte("[]"), []Environment{env})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateways := decode(t, out)[0]["ConnectionEndpointConfig"].(map[string]any)["BackupGateways"].([]any)
+	var got []string
+	for _, gateway := range gateways {
+		g := gateway.(map[string]any)
+		got = append(got, fmt.Sprintf("%s:%v", g["ServerHost"], g["ServerPort"]))
+	}
+	want := env.ServerHost + ":9340,new-env.other.example:9339,new-env.other.example:9340"
+	if strings.Join(got, ",") != want {
+		t.Fatalf("backup gateways = %v, want %s", got, want)
 	}
 }
 

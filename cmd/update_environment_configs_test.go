@@ -74,7 +74,7 @@ func TestWriteEnvironmentConfigs_LeavesUnreadableEntriesAlone(t *testing.T) {
 		{"environmentId": "no-role", "name": "Prod", "environmentType": "production", "unavailableReason": "You have no role on this environment"}
 	]}`)
 
-	if err := (&updateEnvironmentConfigsOpts{}).writeEnvironmentConfigs(context.Background(), path, []byte(original), response); err != nil {
+	if err := (&updateEnvironmentConfigsOpts{}).updateFiles(context.Background(), []environmentConfigsFile{{path, []byte(original)}}, response); err != nil {
 		t.Fatal(err)
 	}
 	written, _ := os.ReadFile(path)
@@ -93,14 +93,14 @@ func TestWriteEnvironmentConfigs_DryRunWritesNothing(t *testing.T) {
 		{"environmentId": "lovely-wombats", "name": "Dev", "environmentType": "development", "clientConfig": `+completeClientConfig+`}
 	]}`)
 
-	if err := (&updateEnvironmentConfigsOpts{flagDryRun: true}).writeEnvironmentConfigs(context.Background(), path, []byte(original), response); err != nil {
+	if err := (&updateEnvironmentConfigsOpts{flagDryRun: true}).updateFiles(context.Background(), []environmentConfigsFile{{path, []byte(original)}}, response); err != nil {
 		t.Fatal(err)
 	}
 	if written, _ := os.ReadFile(path); string(written) != original {
 		t.Fatalf("dry run wrote the file:\n%s", written)
 	}
 
-	if err := (&updateEnvironmentConfigsOpts{}).writeEnvironmentConfigs(context.Background(), path, []byte(original), response); err != nil {
+	if err := (&updateEnvironmentConfigsOpts{}).updateFiles(context.Background(), []environmentConfigsFile{{path, []byte(original)}}, response); err != nil {
 		t.Fatal(err)
 	}
 	written, _ := os.ReadFile(path)
@@ -158,6 +158,13 @@ func TestReadEnvironmentConfigFiles(t *testing.T) {
 
 	makeUnityProject(t, filepath.Join(root, "Game"), true)
 	game := filepath.Join(root, "Game", environmentconfigs.UnityFilePath)
+	if found := paths(); len(found) != 1 || found[0] != game {
+		t.Fatalf("found = %v", found)
+	}
+
+	// A directory with a metaplay-project.yaml of its own is another Metaplay project, such as an SDK sample.
+	makeUnityProject(t, filepath.Join(root, "Samples", "Idler"), true)
+	writeTestFile(t, filepath.Join(root, "Samples", "Idler", metaproj.ConfigFileName), "")
 	if found := paths(); len(found) != 1 || found[0] != game {
 		t.Fatalf("found = %v", found)
 	}

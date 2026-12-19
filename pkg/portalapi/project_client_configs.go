@@ -9,8 +9,8 @@ import (
 	"net/url"
 )
 
-// ListProjectClientConfigs returns, for each environment the caller can see in a project, what a game client and
-// the Unity editor need to reach it, or why that is not available. An environment the caller cannot see is absent.
+// ListProjectClientConfigs returns, for each environment the caller can see in a project, what a game client
+// needs to reach it, or why that is not available. An environment the caller cannot see is absent.
 func (c *Client) ListProjectClientConfigs(projectID ListProjectClientConfigsProjectId) (*ListProjectClientConfigsResponse, error) {
 	if projectID == "" {
 		return nil, fmt.Errorf("project ID is required")
