@@ -36,17 +36,16 @@ var UnityLegacyFilePath = filepath.Join("Assets", "Resources", "Metaplay", "Edit
 type Environment struct {
 	HumanID     string
 	DisplayName string
-	ServerHost  string
-	// AdditionalServerHosts are the environment's game server names outside its stack's own domain. The client
-	// falls back to them when it cannot connect to ServerHost.
-	AdditionalServerHosts []string
-	ServerPorts           []int
-	WebSocketPorts        []int
-	TLS                   bool
-	CdnBaseURL            string
-	PublicWebAPIURL       string
-	AdminAPIBaseURL       string
-	OAuth2                OAuth2
+	// Type is the environment's type: development, staging or production.
+	Type            string
+	ServerHost      string
+	ServerPorts     []int
+	WebSocketPorts  []int
+	TLS             bool
+	CdnBaseURL      string
+	PublicWebAPIURL string
+	AdminAPIBaseURL string
+	OAuth2          OAuth2
 }
 
 // OAuth2 is how the Unity editor signs in to the environment's admin API.
@@ -92,6 +91,28 @@ func (env Environment) Validate() error {
 	return nil
 }
 
+// Format is how a release of the Metaplay SDK stores an environment in the file.
+type Format struct {
+	// byName is the format of Releases 32 and 33: an entry's Id is the environment's name, and it has no Version.
+	byName bool
+	// displayName is whether the release's editor also writes the environment's name as the display name.
+	displayName bool
+	// mutationDetection is whether the release's entries have GameConfigMutationDetection.
+	mutationDetection bool
+}
+
+// MinSDKRelease is the oldest SDK release whose file this package can write.
+const MinSDKRelease = 32
+
+// FormatForSDK returns the format an SDK release uses, by the release's major version. It reports false for a
+// release older than MinSDKRelease.
+func FormatForSDK(release int) (Format, bool) {
+	if release < MinSDKRelease {
+		return Format{}, false
+	}
+	return Format{byName: release < 34, displayName: release >= 33, mutationDetection: release >= 38}, true
+}
+
 // Outcome is what Apply did to one environment's entry.
 type Outcome int
 
@@ -127,12 +148,12 @@ func Check(file []byte) error {
 }
 
 // Apply writes each environment's config into the environment config file's contents, as pasting it into
-// the Unity editor's Environment Configs window would. It refuses an environment that fails Validate, so an
-// incomplete config is never written.
+// the Unity editor's Environment Configs window of that SDK release would. It refuses an environment that fails
+// Validate, so an incomplete config is never written.
 //
 // It returns the file's new contents, which are the input bytes themselves when nothing changed, and one
 // Change for each environment, in order.
-func Apply(file []byte, environments []Environment) ([]byte, []Change, error) {
+func Apply(file []byte, environments []Environment, format Format) ([]byte, []Change, error) {
 	entries, err := parseEntries(file)
 	if err != nil {
 		return nil, nil, err
@@ -147,7 +168,7 @@ func Apply(file []byte, environments []Environment) ([]byte, []Change, error) {
 	changes := make([]Change, 0, len(environments))
 	changed := false
 	for _, env := range environments {
-		change, added := apply(entries, env)
+		change, added := format.apply(entries, env)
 		if added != nil {
 			entries = append(entries, added)
 		}
@@ -166,7 +187,10 @@ func Apply(file []byte, environments []Environment) ([]byte, []Change, error) {
 
 // apply finds the environment's entry as the Unity editor does: first an old-format entry for the same server
 // host, then the entry with the human ID. It updates that entry in place, or returns a new one to append.
-func apply(entries []*entry, env Environment) (Change, *entry) {
+func (format Format) apply(entries []*entry, env Environment) (Change, *entry) {
+	if format.byName {
+		return format.applyByName(entries, env)
+	}
 	byID, byHost, byHostAgain := -1, -1, -1
 	for i, e := range entries {
 		if byID < 0 && e.id() == env.HumanID {
@@ -195,7 +219,7 @@ func apply(entries []*entry, env Environment) (Change, *entry) {
 		updated := e.set("Version", json.RawMessage("2"))
 		updated = e.set("Id", mustMarshal(env.HumanID)) || updated
 		switch {
-		case !setOwned(e, env) && !updated:
+		case !format.setOwned(e, env) && !updated:
 		case previous == env.HumanID:
 			// The entry already had the human ID, so only its format is new.
 			change.Outcome = Updated
@@ -205,31 +229,61 @@ func apply(entries []*entry, env Environment) (Change, *entry) {
 		return change, nil
 
 	case byID >= 0:
-		if setOwned(entries[byID], env) {
+		if format.setOwned(entries[byID], env) {
 			change.Outcome = Updated
 		}
 		return change, nil
 
 	default:
-		// The game's own fields and GameConfigMutationDetection are left out, so the SDK's defaults apply.
+		// The game's own fields are left out, so the SDK's defaults apply.
 		e := &entry{values: map[string]json.RawMessage{}}
 		e.set("Version", json.RawMessage("2"))
 		e.set("Id", mustMarshal(env.HumanID))
 		e.set("DisplayName", mustMarshal(env.DisplayName))
 		e.set("Description", json.RawMessage("null"))
-		setOwned(e, env)
+		format.setOwned(e, env)
+		if format.mutationDetection {
+			e.set("GameConfigMutationDetection", defaultGameConfigMutationDetection)
+		}
 		change.Outcome = Added
 		return change, e
 	}
 }
 
+// applyByName finds the environment's entry as the Unity editor of Releases 32 and 33 does: the entry whose Id
+// is the environment's name. It updates that entry in place, or returns a new one to append. Renaming an
+// environment in the Portal therefore adds a second entry, as it does in those editors.
+func (format Format) applyByName(entries []*entry, env Environment) (Change, *entry) {
+	change := Change{HumanID: env.HumanID, Outcome: Unchanged}
+	for _, e := range entries {
+		if e.id() != env.DisplayName {
+			continue
+		}
+		if format.setOwned(e, env) {
+			change.Outcome = Updated
+		}
+		return change, nil
+	}
+	e := &entry{values: map[string]json.RawMessage{}}
+	e.set("Id", mustMarshal(env.DisplayName))
+	e.set("DisplayName", json.RawMessage("null"))
+	e.set("Description", json.RawMessage("null"))
+	e.set("DoNotBuildForDevices", json.RawMessage("false"))
+	format.setOwned(e, env)
+	change.Outcome = Added
+	return change, e
+}
+
 // setOwned writes the settings a paste from the Portal owns into the entry, and reports whether any changed.
 // An entry's own logging config is kept, so a developer's log level overrides survive.
-func setOwned(e *entry, env Environment) bool {
-	updated := e.set("DisplayName", mustMarshal(env.DisplayName))
-	updated = e.set("ConnectionEndpointConfig", mustMarshal(connectionEndpointConfig(env))) || updated
+func (format Format) setOwned(e *entry, env Environment) bool {
+	updated := false
+	if format.displayName {
+		updated = e.set("DisplayName", mustMarshal(env.DisplayName))
+	}
+	updated = e.set("ConnectionEndpointConfig", mustMarshal(format.connectionEndpointConfig(env))) || updated
 	updated = e.setIfMissing("ClientLoggingConfig", defaultClientLoggingConfig) || updated
-	updated = e.set("ClientGameConfigBuildApiConfig", mustMarshal(clientGameConfigBuildAPIConfig(env))) || updated
+	updated = e.set("ClientGameConfigBuildApiConfig", mustMarshal(format.clientGameConfigBuildAPIConfig(env))) || updated
 	return updated
 }
 
@@ -248,6 +302,7 @@ type connectionEndpoint struct {
 	EnableTLS              bool            `json:"EnableTls"`
 	CdnBaseURL             string          `json:"CdnBaseUrl"`
 	PublicWebAPIURL        string          `json:"PublicWebApiUrl"`
+	CommitIDCheckRule      string          `json:"CommitIdCheckRule,omitempty"` // Releases 32 and 33 only.
 	BackupGateways         []serverGateway `json:"BackupGateways"`
 	IsOfflineMode          bool            `json:"IsOfflineMode"`
 }
@@ -264,8 +319,10 @@ type oauth2Settings struct {
 
 type gameConfigBuildAPIConfig struct {
 	AdminAPIBaseURL                     string         `json:"AdminApiBaseUrl"`
+	GameConfigPublishPolicy             string         `json:"GameConfigPublishPolicy,omitempty"` // Releases 32 and 33 only.
 	AdminAPIAuthenticationTokenProvider string         `json:"AdminApiAuthenticationTokenProvider"`
 	AdminAPICredentialsPath             string         `json:"AdminApiCredentialsPath"`
+	AdminAPIUseOpenIDConnectIDToken     *bool          `json:"AdminApiUseOpenIdConnectIdToken,omitempty"` // Releases 32 and 33 only.
 	AdminAPIOAuth2Settings              oauth2Settings `json:"AdminApiOAuth2Settings"`
 }
 
@@ -273,23 +330,29 @@ type gameConfigBuildAPIConfig struct {
 // running the command does not undo a developer's log level overrides.
 var defaultClientLoggingConfig = json.RawMessage(`{"LogLevel":"Debug","LogLevelOverrides":[]}`)
 
-func connectionEndpointConfig(env Environment) connectionEndpoint {
+// What the SDK gives an entry that has no GameConfigMutationDetection.
+var defaultGameConfigMutationDetection = json.RawMessage(`{"Enabled":true,"CheckIntervalSeconds":30.0}`)
+
+func (format Format) connectionEndpointConfig(env Environment) connectionEndpoint {
 	webSocketPort := 0
 	if len(env.WebSocketPorts) > 0 {
 		webSocketPort = env.WebSocketPorts[0]
 	}
-	// The first port on the server host is the primary gateway. The rest of its ports, and then every port on
-	// each additional host, are backup gateways.
+	// The first port is the primary one. The rest are reached through backup gateways on the same host.
 	backups := []serverGateway{}
 	for _, port := range env.ServerPorts[1:] {
 		backups = append(backups, serverGateway{ServerHost: env.ServerHost, ServerPort: port})
 	}
-	for _, host := range env.AdditionalServerHosts {
-		for _, port := range env.ServerPorts {
-			backups = append(backups, serverGateway{ServerHost: host, ServerPort: port})
+	// The editors of Releases 32 and 33 pick these from the environment's type.
+	commitIDCheckRule := ""
+	if format.byName {
+		commitIDCheckRule = "Disabled"
+		if env.Type == "development" {
+			commitIDCheckRule = "OnlyIfDefined"
 		}
 	}
 	return connectionEndpoint{
+		CommitIDCheckRule:      commitIDCheckRule,
 		ServerHost:             env.ServerHost,
 		ServerPort:             env.ServerPorts[0],
 		ServerPortForWebSocket: webSocketPort,
@@ -300,8 +363,21 @@ func connectionEndpointConfig(env Environment) connectionEndpoint {
 	}
 }
 
-func clientGameConfigBuildAPIConfig(env Environment) gameConfigBuildAPIConfig {
+func (format Format) clientGameConfigBuildAPIConfig(env Environment) gameConfigBuildAPIConfig {
+	publishPolicy := ""
+	var useIDToken *bool
+	if format.byName {
+		publishPolicy = "UploadOnly"
+		if env.Type == "development" {
+			publishPolicy = "AskForConfirmation"
+		}
+		// The Metaplay Portal's export has always given these releases true.
+		yes := true
+		useIDToken = &yes
+	}
 	return gameConfigBuildAPIConfig{
+		GameConfigPublishPolicy:             publishPolicy,
+		AdminAPIUseOpenIDConnectIDToken:     useIDToken,
 		AdminAPIBaseURL:                     env.AdminAPIBaseURL,
 		AdminAPIAuthenticationTokenProvider: "OAuth2",
 		AdminAPIOAuth2Settings: oauth2Settings{

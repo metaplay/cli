@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/hashicorp/go-version"
 	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/internal/tui"
 	"github.com/metaplay/cli/pkg/environmentconfigs"
@@ -23,9 +22,6 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 )
-
-// The first SDK release that matches environments by human ID, which is what this command writes.
-var minSdkVersionEnvironmentConfigs = version.Must(version.NewVersion("34.0.0-0"))
 
 // Command for writing the client configs of the project's environments into the game client's
 // EnvironmentConfigs.json, from the Metaplay Portal.
@@ -45,7 +41,7 @@ func init() {
 			Write the client configs of the project's environments into the game client's
 			EnvironmentConfigs.json, from the Metaplay Portal.
 
-			Requires Metaplay SDK Release 34 or later. The file is found from the project directory, the one
+			Requires Metaplay SDK Release 32 or later. The file is found from the project directory, the one
 			that holds metaplay-project.yaml. In a Unity project it is
 			ProjectSettings/Metaplay/EnvironmentConfigs.json. If the project holds more than one client project
 			with environment configs, each one is updated.
@@ -58,6 +54,9 @@ func init() {
 			  takes the environment's human ID as its Id.
 			- If both such an old-format entry and an entry with the human ID exist, neither is changed and the
 			  environment is reported, so you can remove the one you do not need.
+
+			With Release 32 or 33, an entry's Id is the environment's name, as those releases expect. Renaming
+			an environment in the Metaplay Portal then adds a second entry.
 
 			Only the environments you can access are written. An environment whose config is not available is
 			reported and its entry is left as it is. Entries for other environments, such as offline and
@@ -96,8 +95,9 @@ func (o *updateEnvironmentConfigsOpts) Run(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	if sdkMetadata.SdkVersion.LessThan(minSdkVersionEnvironmentConfigs) {
-		return clierrors.Newf("Metaplay SDK Release 34 or later is required, this project uses %s", sdkMetadata.SdkVersion).
+	format, ok := environmentconfigs.FormatForSDK(sdkMetadata.SdkVersion.Segments()[0])
+	if !ok {
+		return clierrors.Newf("Metaplay SDK Release %d or later is required, this project uses %s", environmentconfigs.MinSDKRelease, sdkMetadata.SdkVersion).
 			WithSuggestion("Contact Metaplay support to configure your environments in the game client")
 	}
 
@@ -129,12 +129,12 @@ func (o *updateEnvironmentConfigsOpts) Run(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	return o.updateFiles(cmd.Context(), files, response)
+	return o.updateFiles(cmd.Context(), files, response, format)
 }
 
 // updateFiles applies the Portal's configs to each file. An environment the Portal reports no complete config
 // for is reported once and written to no file, so its entries keep whatever they held before.
-func (o *updateEnvironmentConfigsOpts) updateFiles(ctx context.Context, files []environmentConfigsFile, response *portalapi.ListProjectClientConfigsResponse) error {
+func (o *updateEnvironmentConfigsOpts) updateFiles(ctx context.Context, files []environmentConfigsFile, response *portalapi.ListProjectClientConfigsResponse, format environmentconfigs.Format) error {
 	environments, unavailable := environmentsFromPortal(response)
 	if len(response.Environments) == 0 {
 		log.Info().Msg(styles.RenderMuted("You can access no environments in this project."))
@@ -150,7 +150,7 @@ func (o *updateEnvironmentConfigsOpts) updateFiles(ctx context.Context, files []
 		if len(files) > 1 {
 			log.Info().Msgf("%s:", styles.RenderTechnical(file.path))
 		}
-		if err := o.updateFile(ctx, file, environments); err != nil {
+		if err := o.updateFile(ctx, file, environments, format); err != nil {
 			return err
 		}
 		if len(files) > 1 {
@@ -233,8 +233,8 @@ func readUnityEnvironmentConfigs(unityDir string) (*environmentConfigsFile, erro
 }
 
 // updateFile applies the environments to one file and writes it if it changed.
-func (o *updateEnvironmentConfigsOpts) updateFile(ctx context.Context, file environmentConfigsFile, environments []environmentconfigs.Environment) error {
-	updated, changes, err := environmentconfigs.Apply(file.contents, environments)
+func (o *updateEnvironmentConfigsOpts) updateFile(ctx context.Context, file environmentConfigsFile, environments []environmentconfigs.Environment, format environmentconfigs.Format) error {
+	updated, changes, err := environmentconfigs.Apply(file.contents, environments, format)
 	if err != nil {
 		return clierrors.Wrapf(err, "Failed to update %s", file.path)
 	}
@@ -312,34 +312,28 @@ func environmentsFromPortal(response *portalapi.ListProjectClientConfigsResponse
 	for _, env := range response.Environments {
 		config := env.ClientConfig
 		if config == nil {
-			unavailable = append(unavailable, unavailableEnvironment{env.EnvironmentId, derefString(env.UnavailableReason)})
+			unavailable = append(unavailable, unavailableEnvironment{env.EnvironmentId, env.Unavailable.Reason})
 			continue
 		}
-		oauth2 := config.Oauth2
-		var additionalServerHosts []string
-		if config.AdditionalZones != nil {
-			for _, zone := range *config.AdditionalZones {
-				additionalServerHosts = append(additionalServerHosts, zone.ServerHost)
-			}
-		}
+		connection, oauth2 := config.Connection, config.AdminApi.Oauth2
 		converted := environmentconfigs.Environment{
-			HumanID:               env.EnvironmentId,
-			DisplayName:           env.Name,
-			ServerHost:            config.ServerHost,
-			AdditionalServerHosts: additionalServerHosts,
-			ServerPorts:           config.ServerPorts,
-			WebSocketPorts:        config.WebSocketPorts,
-			TLS:                   config.Tls,
-			CdnBaseURL:            config.CdnBaseUrl,
-			PublicWebAPIURL:       config.PublicWebApiUrl,
-			AdminAPIBaseURL:       config.AdminApiBaseUrl,
+			HumanID:         env.EnvironmentId,
+			DisplayName:     env.Name,
+			Type:            env.EnvironmentType,
+			ServerHost:      connection.ServerHost,
+			ServerPorts:     connection.ServerPorts,
+			WebSocketPorts:  connection.WebSocketPorts,
+			TLS:             connection.Tls,
+			CdnBaseURL:      connection.CdnBaseUrl,
+			PublicWebAPIURL: connection.PublicWebApiUrl,
+			AdminAPIBaseURL: config.AdminApi.BaseUrl,
 			OAuth2: environmentconfigs.OAuth2{
 				ClientID:              oauth2.ClientId,
-				ClientSecret:          derefString(oauth2.ClientSecret),
-				Audience:              derefString(oauth2.Audience),
+				ClientSecret:          oauth2.ClientSecret,
+				Audience:              oauth2.Audience,
 				AuthorizationEndpoint: oauth2.AuthorizationEndpoint,
 				TokenEndpoint:         oauth2.TokenEndpoint,
-				LocalCallback:         derefString(oauth2.LocalCallback),
+				LocalCallback:         oauth2.LocalCallback,
 				UseStateParameter:     oauth2.UseStateParameter,
 			},
 		}

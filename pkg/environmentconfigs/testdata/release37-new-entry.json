@@ -1,0 +1,44 @@
+[
+  {
+    "Version": 2,
+    "Id": "new-env",
+    "DisplayName": "Dev new-env",
+    "Description": null,
+    "ConnectionEndpointConfig": {
+      "ServerHost": "new-env.p1.example",
+      "ServerPort": 9339,
+      "ServerPortForWebSocket": 9380,
+      "EnableTls": true,
+      "CdnBaseUrl": "https://new-env-assets.p1.example/",
+      "PublicWebApiUrl": "https://new-env-public.p1.example/",
+      "BackupGateways": [
+        {
+          "Id": "",
+          "ServerHost": "new-env.p1.example",
+          "ServerPort": 9340
+        }
+      ],
+      "IsOfflineMode": false
+    },
+    "ClientLoggingConfig": {
+      "LogLevel": "Debug",
+      "LogLevelOverrides": []
+    },
+    "ClientGameConfigBuildApiConfig": {
+      "AdminApiBaseUrl": "https://new-env-admin.p1.example/api/",
+      "AdminApiAuthenticationTokenProvider": "OAuth2",
+      "AdminApiCredentialsPath": "",
+      "AdminApiOAuth2Settings": {
+        "ClientId": "new-env",
+        "ClientSecret": "secret&<x>",
+        "AuthorizationEndpoint": "https://auth.metaplay.dev/oauth2/auth",
+        "TokenEndpoint": "https://auth.metaplay.dev/oauth2/token",
+        "Audience": "new-env",
+        "LocalCallbackUrls": [
+          "http://localhost:42543/oauth2/"
+        ],
+        "UseStateParameter": true
+      }
+    }
+  }
+]

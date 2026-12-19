@@ -6,7 +6,8 @@ package environmentconfigs
 
 import (
 	"encoding/json"
-	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -81,6 +82,9 @@ const sampleFile = `[
   }
 ]`
 
+// The format of the newest SDK release.
+var current, _ = FormatForSDK(40)
+
 func environment(humanID string) Environment {
 	return Environment{
 		HumanID:         humanID,
@@ -114,7 +118,7 @@ func decode(t *testing.T, file []byte) []map[string]any {
 }
 
 func TestMigratesOldFormatEntryAndKeepsEverythingElse(t *testing.T) {
-	out, changes, err := Apply([]byte(sampleFile), []Environment{environment("tough-falcons")})
+	out, changes, err := Apply([]byte(sampleFile), []Environment{environment("tough-falcons")}, current)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,11 +171,11 @@ func TestMigratesOldFormatEntryAndKeepsEverythingElse(t *testing.T) {
 
 func TestSecondRunChangesNothing(t *testing.T) {
 	envs := []Environment{environment("tough-falcons"), environment("new-env")}
-	first, _, err := Apply([]byte(sampleFile), envs)
+	first, _, err := Apply([]byte(sampleFile), envs, current)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, changes, err := Apply(first, envs)
+	second, changes, err := Apply(first, envs, current)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,14 +192,14 @@ func TestSecondRunChangesNothing(t *testing.T) {
 func TestUnchangedFileIsReturnedAsIs(t *testing.T) {
 	// Formatting the Unity editor would not produce must survive when there is nothing to do.
 	file := []byte("[ {\"Id\": \"offline\"} ]\r\n")
-	out, changes, err := Apply(file, nil)
+	out, changes, err := Apply(file, nil, current)
 	if err != nil || string(out) != string(file) || len(changes) != 0 {
 		t.Fatalf("expected the input back, got %q, %+v, %v", out, changes, err)
 	}
 }
 
 func TestAddsNewEntryAtTheEnd(t *testing.T) {
-	out, changes, err := Apply([]byte(sampleFile+"\n"), []Environment{environment("new-env")})
+	out, changes, err := Apply([]byte(sampleFile+"\n"), []Environment{environment("new-env")}, current)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,14 +226,14 @@ func TestAddsNewEntryAtTheEnd(t *testing.T) {
 }
 
 func TestUpdatesEntryByHumanID(t *testing.T) {
-	migrated, _, err := Apply([]byte(sampleFile), []Environment{environment("tough-falcons")})
+	migrated, _, err := Apply([]byte(sampleFile), []Environment{environment("tough-falcons")}, current)
 	if err != nil {
 		t.Fatal(err)
 	}
 	moved := environment("tough-falcons")
 	moved.DisplayName = "Renamed"
 	moved.AdminAPIBaseURL = "https://moved/api/"
-	out, changes, err := Apply(migrated, []Environment{moved})
+	out, changes, err := Apply(migrated, []Environment{moved}, current)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +255,7 @@ func TestConflictLeavesBothEntriesAlone(t *testing.T) {
     "DisplayName": "Other"
   }
 ]`, 1)
-	out, changes, err := Apply([]byte(file), []Environment{environment("tough-falcons")})
+	out, changes, err := Apply([]byte(file), []Environment{environment("tough-falcons")}, current)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +271,7 @@ func TestTwoOldFormatEntriesForOneHostAreAConflict(t *testing.T) {
 	// Migrating the first would leave the second behind, and every later run would then report a conflict.
 	file := `[{"Id":"first","ConnectionEndpointConfig":{"ServerHost":"tough-falcons.p1.example"}},` +
 		`{"Id":"second","ConnectionEndpointConfig":{"ServerHost":"tough-falcons.p1.example"}}]`
-	out, changes, err := Apply([]byte(file), []Environment{environment("tough-falcons")})
+	out, changes, err := Apply([]byte(file), []Environment{environment("tough-falcons")}, current)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +285,7 @@ func TestTwoOldFormatEntriesForOneHostAreAConflict(t *testing.T) {
 
 func TestOldFormatEntryWithTheHumanIDIsUpdatedNotRenamed(t *testing.T) {
 	file := `[{"Id":"tough-falcons","ConnectionEndpointConfig":{"ServerHost":"tough-falcons.p1.example"}}]`
-	_, changes, err := Apply([]byte(file), []Environment{environment("tough-falcons")})
+	_, changes, err := Apply([]byte(file), []Environment{environment("tough-falcons")}, current)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,29 +294,9 @@ func TestOldFormatEntryWithTheHumanIDIsUpdatedNotRenamed(t *testing.T) {
 	}
 }
 
-func TestAdditionalServerHostsBecomeBackupGateways(t *testing.T) {
-	env := environment("new-env")
-	env.ServerPorts = []int{9339, 9340}
-	env.AdditionalServerHosts = []string{"new-env.other.example"}
-	out, _, err := Apply([]byte("[]"), []Environment{env})
-	if err != nil {
-		t.Fatal(err)
-	}
-	gateways := decode(t, out)[0]["ConnectionEndpointConfig"].(map[string]any)["BackupGateways"].([]any)
-	var got []string
-	for _, gateway := range gateways {
-		g := gateway.(map[string]any)
-		got = append(got, fmt.Sprintf("%s:%v", g["ServerHost"], g["ServerPort"]))
-	}
-	want := env.ServerHost + ":9340,new-env.other.example:9339,new-env.other.example:9340"
-	if strings.Join(got, ",") != want {
-		t.Fatalf("backup gateways = %v, want %s", got, want)
-	}
-}
-
 func TestEntriesNotNamedAreNeverRemoved(t *testing.T) {
 	// An environment the caller cannot see is absent from the input, and its entry must survive.
-	out, _, err := Apply([]byte(sampleFile), []Environment{environment("new-env")})
+	out, _, err := Apply([]byte(sampleFile), []Environment{environment("new-env")}, current)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +311,7 @@ func TestEntriesNotNamedAreNeverRemoved(t *testing.T) {
 
 func TestRejectsFileThatIsNotAnArrayOfObjects(t *testing.T) {
 	for _, file := range []string{`{}`, `[1]`, `not json`, `[{"Id": "x"} {}]`, `null`} {
-		if _, _, err := Apply([]byte(file), []Environment{environment("x")}); err == nil {
+		if _, _, err := Apply([]byte(file), []Environment{environment("x")}, current); err == nil {
 			t.Errorf("expected %q to be rejected", file)
 		}
 	}
@@ -354,7 +338,7 @@ func TestValidate(t *testing.T) {
 
 func TestMigratesVersionWrittenAsString(t *testing.T) {
 	file := `[{"Version":"1","Id":"old","ConnectionEndpointConfig":{"ServerHost":"tough-falcons.p1.example"}}]`
-	_, changes, err := Apply([]byte(file), []Environment{environment("tough-falcons")})
+	_, changes, err := Apply([]byte(file), []Environment{environment("tough-falcons")}, current)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +350,86 @@ func TestMigratesVersionWrittenAsString(t *testing.T) {
 func TestRefusesInvalidEnvironment(t *testing.T) {
 	env := environment("tough-falcons")
 	env.ServerPorts = nil
-	if _, _, err := Apply([]byte("[]"), []Environment{env}); err == nil {
+	if _, _, err := Apply([]byte("[]"), []Environment{env}, current); err == nil {
 		t.Fatal("expected an error for an environment without ports")
+	}
+}
+
+func testdata(t *testing.T, name string) []byte {
+	t.Helper()
+	contents, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return contents
+}
+
+func formatFor(t *testing.T, release int) Format {
+	t.Helper()
+	format, ok := FormatForSDK(release)
+	if !ok {
+		t.Fatalf("no format for release %d", release)
+	}
+	return format
+}
+
+// The expected files were written by each SDK release's own editor code, from the same environments.
+func TestWritesWhatEachSDKReleaseWrites(t *testing.T) {
+	production := environment("new-env")
+	production.Type = "production"
+	development := environment("tough-falcons")
+	development.Type = "development"
+
+	for _, test := range []struct {
+		name         string
+		release      int
+		before       []byte
+		environments []Environment
+		want         string
+	}{
+		// Release 33 finds the entry by the environment's name and keeps its own Id, description and
+		// DoNotBuildForDevices. Its editor writes null for PublicWebApiUrl, where the command writes the URL.
+		{"release 33", 33, testdata(t, "release33-before.json"), []Environment{development, production}, "release33-after.json"},
+		{"release 37, new entry", 37, []byte("[]"), []Environment{production}, "release37-new-entry.json"},
+		{"release 38, new entry", 38, []byte("[]"), []Environment{production}, "release38-new-entry.json"},
+		{"newest release, new entry", 40, []byte("[]"), []Environment{production}, "release38-new-entry.json"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			out, _, err := Apply(test.before, test.environments, formatFor(t, test.release))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := testdata(t, test.want); string(out) != string(want) {
+				t.Fatalf("got:\n%s\nwant:\n%s", out, want)
+			}
+			again, changes, err := Apply(out, test.environments, formatFor(t, test.release))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, change := range changes {
+				if change.Outcome != Unchanged {
+					t.Fatalf("second run changed %+v", change)
+				}
+			}
+			if string(again) != string(out) {
+				t.Fatal("second run changed the file")
+			}
+		})
+	}
+}
+
+func TestRelease32LeavesTheDisplayNameAlone(t *testing.T) {
+	out, _, err := Apply(testdata(t, "release33-before.json"), []Environment{environment("tough-falcons")}, formatFor(t, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name := decode(t, out)[0]["DisplayName"]; name != nil {
+		t.Fatalf("DisplayName = %v", name)
+	}
+}
+
+func TestNoFormatBeforeRelease32(t *testing.T) {
+	if _, ok := FormatForSDK(31); ok {
+		t.Fatal("expected no format for release 31")
 	}
 }

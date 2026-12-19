@@ -30,7 +30,7 @@ func (c *Client) ListProjectClientConfigs(projectID ListProjectClientConfigsProj
 			return nil, fmt.Errorf("missing or empty required field in environments[%d]", i)
 		}
 		// Exactly one of the two is present, so an environment is never both configured and unavailable.
-		if (env.ClientConfig == nil) == (env.UnavailableReason == nil) {
+		if (env.ClientConfig == nil) == (env.Unavailable == nil) {
 			return nil, fmt.Errorf("environments[%d] must have either a client config or an unavailable reason", i)
 		}
 	}

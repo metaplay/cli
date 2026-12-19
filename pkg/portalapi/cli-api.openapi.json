@@ -2201,124 +2201,136 @@
                 "clientConfig": {
                   "type": "object",
                   "properties": {
-                    "serverHost": {
-                      "type": "string"
-                    },
-                    "serverPorts": {
-                      "type": "array",
-                      "items": {
-                        "type": "integer",
-                        "minimum": -9007199254740991,
-                        "maximum": 9007199254740991
-                      }
-                    },
-                    "webSocketPorts": {
-                      "type": "array",
-                      "items": {
-                        "type": "integer",
-                        "minimum": -9007199254740991,
-                        "maximum": 9007199254740991
-                      }
-                    },
-                    "tls": {
-                      "type": "boolean"
-                    },
-                    "cdnBaseUrl": {
-                      "type": "string"
-                    },
-                    "publicWebApiUrl": {
-                      "type": "string"
-                    },
-                    "adminApiBaseUrl": {
-                      "type": "string"
-                    },
-                    "oauth2": {
+                    "connection": {
                       "type": "object",
                       "properties": {
-                        "clientId": {
-                          "type": "string"
+                        "serverHost": {
+                          "type": "string",
+                          "minLength": 1
                         },
-                        "clientSecret": {
-                          "type": "string"
+                        "serverPorts": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
                         },
-                        "audience": {
-                          "type": "string"
+                        "webSocketPorts": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
                         },
-                        "authorizationEndpoint": {
-                          "type": "string"
-                        },
-                        "tokenEndpoint": {
-                          "type": "string"
-                        },
-                        "localCallback": {
-                          "type": "string"
-                        },
-                        "useStateParameter": {
+                        "tls": {
                           "type": "boolean"
+                        },
+                        "cdnBaseUrl": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "publicWebApiUrl": {
+                          "type": "string",
+                          "minLength": 1
                         }
                       },
                       "required": [
-                        "clientId",
-                        "authorizationEndpoint",
-                        "tokenEndpoint",
-                        "useStateParameter"
+                        "serverHost",
+                        "serverPorts",
+                        "webSocketPorts",
+                        "tls",
+                        "cdnBaseUrl",
+                        "publicWebApiUrl"
                       ]
                     },
-                    "additionalZones": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "zone": {
-                            "type": "string",
-                            "minLength": 1
-                          },
-                          "serverHost": {
-                            "type": "string"
-                          },
-                          "cdnBaseUrl": {
-                            "type": "string"
-                          },
-                          "publicWebApiUrl": {
-                            "type": "string"
-                          }
+                    "adminApi": {
+                      "type": "object",
+                      "properties": {
+                        "baseUrl": {
+                          "type": "string",
+                          "minLength": 1
                         },
-                        "required": [
-                          "zone",
-                          "serverHost",
-                          "cdnBaseUrl",
-                          "publicWebApiUrl"
-                        ]
-                      }
+                        "oauth2": {
+                          "type": "object",
+                          "properties": {
+                            "clientId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "clientSecret": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "audience": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "authorizationEndpoint": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "tokenEndpoint": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "localCallback": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "useStateParameter": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "clientId",
+                            "clientSecret",
+                            "audience",
+                            "authorizationEndpoint",
+                            "tokenEndpoint",
+                            "localCallback",
+                            "useStateParameter"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "baseUrl",
+                        "oauth2"
+                      ]
                     }
                   },
                   "required": [
-                    "serverHost",
-                    "serverPorts",
-                    "webSocketPorts",
-                    "tls",
-                    "cdnBaseUrl",
-                    "publicWebApiUrl",
-                    "adminApiBaseUrl",
-                    "oauth2"
+                    "connection",
+                    "adminApi"
                   ]
                 },
-                "unavailableKind": {
-                  "type": "string",
-                  "enum": [
-                    "no_role",
-                    "self_hosted",
-                    "legacy_stack",
-                    "incomplete",
-                    "not_connected",
-                    "unsupported",
-                    "invalid",
-                    "unavailable",
-                    "unreachable"
+                "unavailable": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "no_role",
+                        "self_hosted",
+                        "legacy_stack",
+                        "incomplete",
+                        "not_connected",
+                        "unsupported",
+                        "invalid",
+                        "unavailable",
+                        "unreachable"
+                      ]
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "reason"
                   ]
-                },
-                "unavailableReason": {
-                  "type": "string"
                 }
               },
               "required": [

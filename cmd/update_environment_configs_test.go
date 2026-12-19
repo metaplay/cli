@@ -17,6 +17,8 @@ import (
 	"github.com/metaplay/cli/pkg/portalapi"
 )
 
+var currentFormat, _ = environmentconfigs.FormatForSDK(40)
+
 func portalEnvironments(t *testing.T, raw string) *portalapi.ListProjectClientConfigsResponse {
 	t.Helper()
 	var response portalapi.ListProjectClientConfigsResponse
@@ -27,11 +29,11 @@ func portalEnvironments(t *testing.T, raw string) *portalapi.ListProjectClientCo
 }
 
 const completeClientConfig = `{
-	"serverHost": "lovely-wombats.p1.example", "serverPorts": [9339], "webSocketPorts": [9380], "tls": true,
-	"cdnBaseUrl": "https://lovely-wombats-assets.p1.example/", "publicWebApiUrl": "https://lovely-wombats-public.p1.example/",
-	"adminApiBaseUrl": "https://lovely-wombats-admin.p1.example/api/",
-	"oauth2": {"clientId": "id", "clientSecret": "secret", "audience": "aud", "authorizationEndpoint": "https://auth.example/oauth2/auth",
-		"tokenEndpoint": "https://auth.example/oauth2/token", "localCallback": "http://localhost:42543/oauth2/", "useStateParameter": true}
+	"connection": {"serverHost": "lovely-wombats.p1.example", "serverPorts": [9339], "webSocketPorts": [9380], "tls": true,
+		"cdnBaseUrl": "https://lovely-wombats-assets.p1.example/", "publicWebApiUrl": "https://lovely-wombats-public.p1.example/"},
+	"adminApi": {"baseUrl": "https://lovely-wombats-admin.p1.example/api/",
+		"oauth2": {"clientId": "id", "clientSecret": "secret", "audience": "aud", "authorizationEndpoint": "https://auth.example/oauth2/auth",
+			"tokenEndpoint": "https://auth.example/oauth2/token", "localCallback": "http://localhost:42543/oauth2/", "useStateParameter": true}}
 }`
 
 // An environment the caller cannot read, or one whose config is incomplete, must never be written: its entry keeps
@@ -39,10 +41,9 @@ const completeClientConfig = `{
 func TestEnvironmentsFromPortal_SetsAsideIncompleteEnvironments(t *testing.T) {
 	response := portalEnvironments(t, `{"environments": [
 		{"environmentId": "lovely-wombats", "name": "Dev", "environmentType": "development", "clientConfig": `+completeClientConfig+`},
-		{"environmentId": "no-role", "name": "Prod", "environmentType": "production", "unavailableReason": "You have no role on this environment"},
-		{"environmentId": "no-oauth", "name": "Stage", "environmentType": "staging", "clientConfig": {
-			"serverHost": "h", "serverPorts": [9339], "webSocketPorts": [9380], "tls": true,
-			"cdnBaseUrl": "c", "publicWebApiUrl": "p", "adminApiBaseUrl": "a"}},
+		{"environmentId": "no-role", "name": "Prod", "environmentType": "production", "unavailable": {"kind": "no_role", "reason": "You have no role on this environment"}},
+		{"environmentId": "no-secret", "name": "Stage", "environmentType": "staging", "clientConfig": `+
+		strings.Replace(completeClientConfig, `"clientSecret": "secret"`, `"clientSecret": ""`, 1)+`},
 		{"environmentId": "no-ports", "name": "Test", "environmentType": "development", "clientConfig": `+
 		strings.Replace(completeClientConfig, `"serverPorts": [9339]`, `"serverPorts": []`, 1)+`}
 	]}`)
@@ -59,7 +60,7 @@ func TestEnvironmentsFromPortal_SetsAsideIncompleteEnvironments(t *testing.T) {
 			t.Errorf("%s: no reason given", skip.humanID)
 		}
 	}
-	if strings.Join(ids, ",") != "no-role,no-oauth,no-ports" {
+	if strings.Join(ids, ",") != "no-role,no-secret,no-ports" {
 		t.Fatalf("unavailable = %v", ids)
 	}
 }
@@ -71,10 +72,10 @@ func TestWriteEnvironmentConfigs_LeavesUnreadableEntriesAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	response := portalEnvironments(t, `{"environments": [
-		{"environmentId": "no-role", "name": "Prod", "environmentType": "production", "unavailableReason": "You have no role on this environment"}
+		{"environmentId": "no-role", "name": "Prod", "environmentType": "production", "unavailable": {"kind": "no_role", "reason": "You have no role on this environment"}}
 	]}`)
 
-	if err := (&updateEnvironmentConfigsOpts{}).updateFiles(context.Background(), []environmentConfigsFile{{path, []byte(original)}}, response); err != nil {
+	if err := (&updateEnvironmentConfigsOpts{}).updateFiles(context.Background(), []environmentConfigsFile{{path, []byte(original)}}, response, currentFormat); err != nil {
 		t.Fatal(err)
 	}
 	written, _ := os.ReadFile(path)
@@ -93,14 +94,14 @@ func TestWriteEnvironmentConfigs_DryRunWritesNothing(t *testing.T) {
 		{"environmentId": "lovely-wombats", "name": "Dev", "environmentType": "development", "clientConfig": `+completeClientConfig+`}
 	]}`)
 
-	if err := (&updateEnvironmentConfigsOpts{flagDryRun: true}).updateFiles(context.Background(), []environmentConfigsFile{{path, []byte(original)}}, response); err != nil {
+	if err := (&updateEnvironmentConfigsOpts{flagDryRun: true}).updateFiles(context.Background(), []environmentConfigsFile{{path, []byte(original)}}, response, currentFormat); err != nil {
 		t.Fatal(err)
 	}
 	if written, _ := os.ReadFile(path); string(written) != original {
 		t.Fatalf("dry run wrote the file:\n%s", written)
 	}
 
-	if err := (&updateEnvironmentConfigsOpts{}).updateFiles(context.Background(), []environmentConfigsFile{{path, []byte(original)}}, response); err != nil {
+	if err := (&updateEnvironmentConfigsOpts{}).updateFiles(context.Background(), []environmentConfigsFile{{path, []byte(original)}}, response, currentFormat); err != nil {
 		t.Fatal(err)
 	}
 	written, _ := os.ReadFile(path)

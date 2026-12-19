@@ -13,6 +13,8 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
+const completeClientConfig = `{"connection":{"serverHost":"blue-game-dev.p1.example","serverPorts":[9339],"webSocketPorts":[9380],"tls":true,"cdnBaseUrl":"https://cdn/","publicWebApiUrl":"https://public/"},"adminApi":{"baseUrl":"https://admin/api/","oauth2":{"clientId":"id","clientSecret":"secret","audience":"aud","authorizationEndpoint":"https://auth","tokenEndpoint":"https://token","localCallback":"http://localhost/","useStateParameter":true}}}`
+
 func TestListProjectClientConfigs(t *testing.T) {
 	doc, err := openapi3.NewLoader().LoadFromFile("cli-api.openapi.json")
 	if err != nil {
@@ -25,11 +27,8 @@ func TestListProjectClientConfigs(t *testing.T) {
 	}
 
 	const body = `{"environments":[
-		{"environmentId":"blue-game-dev","name":"Dev","environmentType":"development","clientConfig":{
-			"serverHost":"blue-game-dev.p1.example","serverPorts":[9339],"webSocketPorts":[9380],"tls":true,
-			"cdnBaseUrl":"https://cdn/","publicWebApiUrl":"https://public/","adminApiBaseUrl":"https://admin/api/",
-			"oauth2":{"clientId":"id","clientSecret":"secret","authorizationEndpoint":"https://auth","tokenEndpoint":"https://token","useStateParameter":true}}},
-		{"environmentId":"blue-game-prod","name":"Prod","environmentType":"production","unavailableReason":"You have no role on this environment"}
+		{"environmentId":"blue-game-dev","name":"Dev","environmentType":"development","clientConfig":` + completeClientConfig + `},
+		{"environmentId":"blue-game-prod","name":"Prod","environmentType":"production","unavailable":{"kind":"no_role","reason":"You have no role on this environment"}}
 	]}`
 	schema := item.Get.Responses.Status(200).Value.Content.Get("application/json").Schema.Value
 	if err := schema.VisitJSON(mustDecode(t, body)); err != nil {
@@ -47,7 +46,7 @@ func TestListProjectClientConfigs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Environments) != 2 || result.Environments[0].ClientConfig.Oauth2.ClientId != "id" || *result.Environments[1].UnavailableReason == "" {
+	if len(result.Environments) != 2 || result.Environments[0].ClientConfig.AdminApi.Oauth2.ClientId != "id" || result.Environments[1].Unavailable.Kind != NoRole {
 		t.Fatalf("unexpected result %+v", result)
 	}
 }
@@ -56,8 +55,8 @@ func TestListProjectClientConfigs(t *testing.T) {
 func TestListProjectClientConfigsRejectsAmbiguousEnvironments(t *testing.T) {
 	for name, environment := range map[string]string{
 		"neither": `{"environmentId":"a-b-c","name":"A","environmentType":"development"}`,
-		"both":    `{"environmentId":"a-b-c","name":"A","environmentType":"development","unavailableReason":"x","clientConfig":{"serverHost":"h","serverPorts":[1],"webSocketPorts":[],"tls":true,"cdnBaseUrl":"","publicWebApiUrl":"","adminApiBaseUrl":"","oauth2":{"clientId":"","authorizationEndpoint":"","tokenEndpoint":"","useStateParameter":true}}}`,
-		"no name": `{"environmentId":"a-b-c","name":"","environmentType":"development","unavailableReason":"x"}`,
+		"both":    `{"environmentId":"a-b-c","name":"A","environmentType":"development","unavailable":{"kind":"no_role","reason":"x"},"clientConfig":` + completeClientConfig + `}`,
+		"no name": `{"environmentId":"a-b-c","name":"","environmentType":"development","unavailable":{"kind":"no_role","reason":"x"}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			client := environmentClient(t, func(w http.ResponseWriter, r *http.Request) {
