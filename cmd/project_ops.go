@@ -39,7 +39,7 @@ func isDirectory(path string) bool {
 var unityProjectSearchSkipDirs = map[string]bool{"Library": true, "Temp": true, "Logs": true, "obj": true, "bin": true, "node_modules": true}
 
 // Find a Unity project within the specified root path. Returns the path relative to rootPath.
-// Hidden directories (starting with a dot) are skipped.
+// The search skips what findUnityProjectPaths skips.
 func findUnityProjectPath(rootPath string) (string, error) {
 	found, err := findUnityProjectPaths(rootPath, 1, nil)
 	if err != nil {

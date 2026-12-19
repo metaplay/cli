@@ -106,6 +106,18 @@ type Format struct {
 	displayName bool
 	// mutationDetection is whether the release's entries have GameConfigMutationDetection.
 	mutationDetection bool
+	// \todo legacy-sdk-32-33: remove with WithOtherEnvironmentNames.
+	// otherNames are the names of the project's environments that are not given to Apply.
+	otherNames []string
+}
+
+// WithOtherEnvironmentNames returns the format with the names of the project's environments that are not given to
+// Apply, such as those with no config. Releases 32 and 33 find an entry by the environment's name, so Apply must
+// know every name to leave alone an entry that could be another environment's.
+// \todo legacy-sdk-32-33: remove.
+func (format Format) WithOtherEnvironmentNames(names []string) Format {
+	format.otherNames = names
+	return format
 }
 
 // MinSDKRelease is the oldest SDK release whose file this package can write.
@@ -154,6 +166,11 @@ type Change struct {
 	ConflictingID string
 }
 
+// IsDuplicateID reports whether a Conflict is between two entries that have the same Id.
+func (change Change) IsDuplicateID() bool {
+	return change.Outcome == Conflict && change.PreviousID == change.ConflictingID
+}
+
 // Check reports why the environment config file's contents cannot be read, or nil when they can.
 func Check(file []byte) error {
 	_, err := parseEntries(file)
@@ -181,17 +198,20 @@ func Apply(file []byte, environments []Environment, format Format) ([]byte, []Ch
 	// \todo legacy-sdk-32-33: remove names, and the check that uses it.
 	// Releases 32 and 33 find an entry by the environment's name, so two environments with one name would
 	// overwrite each other's entry.
-	names := make(map[string]int)
+	countByName := make(map[string]int)
 	if format.byName {
 		for _, env := range environments {
-			names[env.DisplayName]++
+			countByName[env.DisplayName]++
+		}
+		for _, name := range format.otherNames {
+			countByName[name]++
 		}
 	}
 
 	changes := make([]Change, 0, len(environments))
 	changed := false
 	for _, env := range environments {
-		if names[env.DisplayName] > 1 {
+		if countByName[env.DisplayName] > 1 {
 			changes = append(changes, Change{HumanID: env.HumanID, Outcome: SharedName})
 			continue
 		}

@@ -7,6 +7,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"slices"
 
 	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/pkg/environmentconfigs"
@@ -63,6 +64,14 @@ func planEnvironmentConfigs(project *metaproj.MetaplayProject, portalClient *por
 // entries keep whatever they held before.
 func planEnvironmentConfigFiles(files []environmentConfigsFile, response *portalapi.ListProjectClientConfigsResponse, format environmentconfigs.Format) ([]plannedFile, error) {
 	environments, unavailable := environmentsFromPortal(response)
+	// \todo legacy-sdk-32-33: remove otherNames.
+	var otherNames []string
+	for _, env := range response.Environments {
+		if !slices.ContainsFunc(environments, func(converted environmentconfigs.Environment) bool { return converted.HumanID == env.EnvironmentId }) {
+			otherNames = append(otherNames, env.Name)
+		}
+	}
+	format = format.WithOtherEnvironmentNames(otherNames)
 	var planned []plannedFile
 	for _, file := range files {
 		log.Info().Msgf("%s:", styles.RenderTechnical(file.path))
@@ -161,7 +170,7 @@ func logEnvironmentConfigChange(change environmentconfigs.Change) {
 		log.Warn().Msgf("  %s %s: not updated, because another environment has the same name, and this SDK release finds an entry by the name",
 			styles.RenderWarning("!"), id)
 	case environmentconfigs.Conflict:
-		if change.PreviousID == change.ConflictingID {
+		if change.IsDuplicateID() {
 			log.Warn().Msgf("  %s %s: not updated, because more than one entry has the Id %s. Remove the one you do not need in the Unity editor, and run this command again",
 				styles.RenderWarning("!"), id, styles.RenderTechnical(change.PreviousID))
 			return
@@ -185,12 +194,12 @@ func environmentsFromPortal(response *portalapi.ListProjectClientConfigsResponse
 	var environments []environmentconfigs.Environment
 	var unavailable []unavailableEnvironment
 	// The file identifies an entry by the environment's ID alone, so an ID on two stacks cannot be written.
-	stacks := make(map[string]int)
+	countByID := make(map[string]int)
 	for _, env := range response.Environments {
-		stacks[env.EnvironmentId]++
+		countByID[env.EnvironmentId]++
 	}
 	for _, env := range response.Environments {
-		if stacks[env.EnvironmentId] > 1 {
+		if countByID[env.EnvironmentId] > 1 {
 			unavailable = append(unavailable, unavailableEnvironment{env.EnvironmentId,
 				"this environment ID exists on more than one stack, here on " + env.StackDomain})
 			continue

@@ -480,3 +480,16 @@ func TestRelease33LeavesEnvironmentsThatShareANameAlone(t *testing.T) {
 		t.Fatalf("entries = %v", entries)
 	}
 }
+
+func TestRelease33LeavesAnEntryAloneWhenAnEnvironmentWithoutAConfigSharesItsName(t *testing.T) {
+	mine := environment("tough-falcons")
+	file := `[{"Id":"` + mine.DisplayName + `","ConnectionEndpointConfig":{"ServerHost":"another.p1.example"}}]`
+	format := formatFor(t, 33).WithOtherEnvironmentNames([]string{mine.DisplayName})
+	out, changes, err := Apply([]byte(file), []Environment{mine}, format)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changes[0].Outcome != SharedName || string(out) != file {
+		t.Fatalf("expected the entry to be left alone, got %+v:\n%s", changes, out)
+	}
+}

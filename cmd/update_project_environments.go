@@ -40,7 +40,6 @@ func init() {
 		Aliases: []string{"project-envs"},
 		Short:   "Update the project's environments in the metaplay-project.yaml and the game client",
 		Run:     runCommand(&o),
-		// \todo legacy-sdk-32-33: the help text below describes Releases 32 and 33. Reword it for Release 34 and later.
 		Long: renderLong(&o, `
 			Update the project's environments from the Metaplay Portal. Run this after adding or changing an
 			environment, and commit the files it changes.
@@ -68,10 +67,10 @@ func init() {
 			- 'metaplay deploy server' ...
 		`),
 		Example: renderExample(`
-			# Update the project environments from the portal.
+			# Update metaplay-project.yaml and the game client's EnvironmentConfigs.json from the portal.
 			metaplay update project-environments
 
-			# Show what would change without writing anything.
+			# Show what would change in both files without writing anything.
 			metaplay update project-environments --dry-run
 		`),
 	}
