@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	BearerAuthScopes = "bearerAuth.Scopes"
+	BearerAuthScopes bearerAuthContextKey = "bearerAuth.Scopes"
 )
 
 // Defines values for CliErrorDetailsField.
@@ -19,6 +19,18 @@ const (
 	Name     CliErrorDetailsField = "name"
 	OptionId CliErrorDetailsField = "optionId"
 )
+
+// Valid indicates whether the value is a known member of the CliErrorDetailsField enum.
+func (e CliErrorDetailsField) Valid() bool {
+	switch e {
+	case Name:
+		return true
+	case OptionId:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for CliErrorDetailsQuotaOccupantsState.
 const (
@@ -29,10 +41,38 @@ const (
 	CliErrorDetailsQuotaOccupantsStateTearingDown  CliErrorDetailsQuotaOccupantsState = "tearing_down"
 )
 
+// Valid indicates whether the value is a known member of the CliErrorDetailsQuotaOccupantsState enum.
+func (e CliErrorDetailsQuotaOccupantsState) Valid() bool {
+	switch e {
+	case CliErrorDetailsQuotaOccupantsStateProvisioning:
+		return true
+	case CliErrorDetailsQuotaOccupantsStateReleased:
+		return true
+	case CliErrorDetailsQuotaOccupantsStateRunning:
+		return true
+	case CliErrorDetailsQuotaOccupantsStateSleeping:
+		return true
+	case CliErrorDetailsQuotaOccupantsStateTearingDown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateProjectEnvironmentResponseStatus.
 const (
 	CreateProjectEnvironmentResponseStatusAccepted CreateProjectEnvironmentResponseStatus = "accepted"
 )
+
+// Valid indicates whether the value is a known member of the CreateProjectEnvironmentResponseStatus enum.
+func (e CreateProjectEnvironmentResponseStatus) Valid() bool {
+	switch e {
+	case CreateProjectEnvironmentResponseStatusAccepted:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for DeleteEnvironmentResponseState.
 const (
@@ -41,10 +81,34 @@ const (
 	DeleteEnvironmentResponseStateSending      DeleteEnvironmentResponseState = "sending"
 )
 
+// Valid indicates whether the value is a known member of the DeleteEnvironmentResponseState enum.
+func (e DeleteEnvironmentResponseState) Valid() bool {
+	switch e {
+	case DeleteEnvironmentResponseStateAcknowledged:
+		return true
+	case DeleteEnvironmentResponseStateReleased:
+		return true
+	case DeleteEnvironmentResponseStateSending:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DeleteEnvironmentResponseStatus.
 const (
 	DeleteEnvironmentResponseStatusAccepted DeleteEnvironmentResponseStatus = "accepted"
 )
+
+// Valid indicates whether the value is a known member of the DeleteEnvironmentResponseStatus enum.
+func (e DeleteEnvironmentResponseStatus) Valid() bool {
+	switch e {
+	case DeleteEnvironmentResponseStatusAccepted:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for GetEnvironmentResponseActionsEditEnvironmentReason.
 const (
@@ -56,6 +120,26 @@ const (
 	GetEnvironmentResponseActionsEditEnvironmentReasonPermissionRequired     GetEnvironmentResponseActionsEditEnvironmentReason = "permission-required"
 )
 
+// Valid indicates whether the value is a known member of the GetEnvironmentResponseActionsEditEnvironmentReason enum.
+func (e GetEnvironmentResponseActionsEditEnvironmentReason) Valid() bool {
+	switch e {
+	case GetEnvironmentResponseActionsEditEnvironmentReasonArchived:
+		return true
+	case GetEnvironmentResponseActionsEditEnvironmentReasonDeploymentBusy:
+		return true
+	case GetEnvironmentResponseActionsEditEnvironmentReasonDeploymentUnknown:
+		return true
+	case GetEnvironmentResponseActionsEditEnvironmentReasonInfrastructureNotReady:
+		return true
+	case GetEnvironmentResponseActionsEditEnvironmentReasonPendingRemoval:
+		return true
+	case GetEnvironmentResponseActionsEditEnvironmentReasonPermissionRequired:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetEnvironmentResponseActionsManageDeploymentReason.
 const (
 	GetEnvironmentResponseActionsManageDeploymentReasonArchived               GetEnvironmentResponseActionsManageDeploymentReason = "archived"
@@ -66,6 +150,26 @@ const (
 	GetEnvironmentResponseActionsManageDeploymentReasonPermissionRequired     GetEnvironmentResponseActionsManageDeploymentReason = "permission-required"
 )
 
+// Valid indicates whether the value is a known member of the GetEnvironmentResponseActionsManageDeploymentReason enum.
+func (e GetEnvironmentResponseActionsManageDeploymentReason) Valid() bool {
+	switch e {
+	case GetEnvironmentResponseActionsManageDeploymentReasonArchived:
+		return true
+	case GetEnvironmentResponseActionsManageDeploymentReasonDeploymentBusy:
+		return true
+	case GetEnvironmentResponseActionsManageDeploymentReasonDeploymentUnknown:
+		return true
+	case GetEnvironmentResponseActionsManageDeploymentReasonInfrastructureNotReady:
+		return true
+	case GetEnvironmentResponseActionsManageDeploymentReasonPendingRemoval:
+		return true
+	case GetEnvironmentResponseActionsManageDeploymentReasonPermissionRequired:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetEnvironmentResponseActionsManageMembersReason.
 const (
 	GetEnvironmentResponseActionsManageMembersReasonArchived               GetEnvironmentResponseActionsManageMembersReason = "archived"
@@ -75,6 +179,26 @@ const (
 	GetEnvironmentResponseActionsManageMembersReasonPendingRemoval         GetEnvironmentResponseActionsManageMembersReason = "pending-removal"
 	GetEnvironmentResponseActionsManageMembersReasonPermissionRequired     GetEnvironmentResponseActionsManageMembersReason = "permission-required"
 )
+
+// Valid indicates whether the value is a known member of the GetEnvironmentResponseActionsManageMembersReason enum.
+func (e GetEnvironmentResponseActionsManageMembersReason) Valid() bool {
+	switch e {
+	case GetEnvironmentResponseActionsManageMembersReasonArchived:
+		return true
+	case GetEnvironmentResponseActionsManageMembersReasonDeploymentBusy:
+		return true
+	case GetEnvironmentResponseActionsManageMembersReasonDeploymentUnknown:
+		return true
+	case GetEnvironmentResponseActionsManageMembersReasonInfrastructureNotReady:
+		return true
+	case GetEnvironmentResponseActionsManageMembersReasonPendingRemoval:
+		return true
+	case GetEnvironmentResponseActionsManageMembersReasonPermissionRequired:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for GetEnvironmentResponseDeploymentStatus.
 const (
@@ -91,6 +215,36 @@ const (
 	GetEnvironmentResponseDeploymentStatusUnreachable  GetEnvironmentResponseDeploymentStatus = "unreachable"
 )
 
+// Valid indicates whether the value is a known member of the GetEnvironmentResponseDeploymentStatus enum.
+func (e GetEnvironmentResponseDeploymentStatus) Valid() bool {
+	switch e {
+	case GetEnvironmentResponseDeploymentStatusAbsent:
+		return true
+	case GetEnvironmentResponseDeploymentStatusCreating:
+		return true
+	case GetEnvironmentResponseDeploymentStatusDestroying:
+		return true
+	case GetEnvironmentResponseDeploymentStatusDisconnected:
+		return true
+	case GetEnvironmentResponseDeploymentStatusError:
+		return true
+	case GetEnvironmentResponseDeploymentStatusFailed:
+		return true
+	case GetEnvironmentResponseDeploymentStatusLegacy:
+		return true
+	case GetEnvironmentResponseDeploymentStatusReady:
+		return true
+	case GetEnvironmentResponseDeploymentStatusRestricted:
+		return true
+	case GetEnvironmentResponseDeploymentStatusUnknown:
+		return true
+	case GetEnvironmentResponseDeploymentStatusUnreachable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetEnvironmentResponseFreeState.
 const (
 	GetEnvironmentResponseFreeStateProvisioning GetEnvironmentResponseFreeState = "provisioning"
@@ -100,6 +254,24 @@ const (
 	GetEnvironmentResponseFreeStateTearingDown  GetEnvironmentResponseFreeState = "tearing_down"
 )
 
+// Valid indicates whether the value is a known member of the GetEnvironmentResponseFreeState enum.
+func (e GetEnvironmentResponseFreeState) Valid() bool {
+	switch e {
+	case GetEnvironmentResponseFreeStateProvisioning:
+		return true
+	case GetEnvironmentResponseFreeStateReleased:
+		return true
+	case GetEnvironmentResponseFreeStateRunning:
+		return true
+	case GetEnvironmentResponseFreeStateSleeping:
+		return true
+	case GetEnvironmentResponseFreeStateTearingDown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetEnvironmentResponseFreeTeardown.
 const (
 	GetEnvironmentResponseFreeTeardownAcknowledged        GetEnvironmentResponseFreeTeardown = "acknowledged"
@@ -108,6 +280,24 @@ const (
 	GetEnvironmentResponseFreeTeardownSending             GetEnvironmentResponseFreeTeardown = "sending"
 	GetEnvironmentResponseFreeTeardownSupportRequired     GetEnvironmentResponseFreeTeardown = "support_required"
 )
+
+// Valid indicates whether the value is a known member of the GetEnvironmentResponseFreeTeardown enum.
+func (e GetEnvironmentResponseFreeTeardown) Valid() bool {
+	switch e {
+	case GetEnvironmentResponseFreeTeardownAcknowledged:
+		return true
+	case GetEnvironmentResponseFreeTeardownAwaitingStackReport:
+		return true
+	case GetEnvironmentResponseFreeTeardownRetryable:
+		return true
+	case GetEnvironmentResponseFreeTeardownSending:
+		return true
+	case GetEnvironmentResponseFreeTeardownSupportRequired:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for GetEnvironmentResponseInfrastructureStatus.
 const (
@@ -125,12 +315,58 @@ const (
 	GetEnvironmentResponseInfrastructureStatusUnreachable      GetEnvironmentResponseInfrastructureStatus = "unreachable"
 )
 
+// Valid indicates whether the value is a known member of the GetEnvironmentResponseInfrastructureStatus enum.
+func (e GetEnvironmentResponseInfrastructureStatus) Valid() bool {
+	switch e {
+	case GetEnvironmentResponseInfrastructureStatusCreating:
+		return true
+	case GetEnvironmentResponseInfrastructureStatusDestroying:
+		return true
+	case GetEnvironmentResponseInfrastructureStatusDestroyingFailed:
+		return true
+	case GetEnvironmentResponseInfrastructureStatusDisconnected:
+		return true
+	case GetEnvironmentResponseInfrastructureStatusError:
+		return true
+	case GetEnvironmentResponseInfrastructureStatusFailed:
+		return true
+	case GetEnvironmentResponseInfrastructureStatusLegacy:
+		return true
+	case GetEnvironmentResponseInfrastructureStatusNotProvisioned:
+		return true
+	case GetEnvironmentResponseInfrastructureStatusReady:
+		return true
+	case GetEnvironmentResponseInfrastructureStatusRestricted:
+		return true
+	case GetEnvironmentResponseInfrastructureStatusUnknown:
+		return true
+	case GetEnvironmentResponseInfrastructureStatusUnreachable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetEnvironmentResponseLifecycle.
 const (
 	GetEnvironmentResponseLifecycleActive         GetEnvironmentResponseLifecycle = "active"
 	GetEnvironmentResponseLifecycleArchived       GetEnvironmentResponseLifecycle = "archived"
 	GetEnvironmentResponseLifecyclePendingRemoval GetEnvironmentResponseLifecycle = "pending-removal"
 )
+
+// Valid indicates whether the value is a known member of the GetEnvironmentResponseLifecycle enum.
+func (e GetEnvironmentResponseLifecycle) Valid() bool {
+	switch e {
+	case GetEnvironmentResponseLifecycleActive:
+		return true
+	case GetEnvironmentResponseLifecycleArchived:
+		return true
+	case GetEnvironmentResponseLifecyclePendingRemoval:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for GetProjectEnvironmentStatusResponseCreateEnvironmentReason.
 const (
@@ -139,6 +375,20 @@ const (
 	GetProjectEnvironmentStatusResponseCreateEnvironmentReasonPermissionRequired  GetProjectEnvironmentStatusResponseCreateEnvironmentReason = "permission-required"
 )
 
+// Valid indicates whether the value is a known member of the GetProjectEnvironmentStatusResponseCreateEnvironmentReason enum.
+func (e GetProjectEnvironmentStatusResponseCreateEnvironmentReason) Valid() bool {
+	switch e {
+	case GetProjectEnvironmentStatusResponseCreateEnvironmentReasonBillingUnavailable:
+		return true
+	case GetProjectEnvironmentStatusResponseCreateEnvironmentReasonCapacityUnavailable:
+		return true
+	case GetProjectEnvironmentStatusResponseCreateEnvironmentReasonPermissionRequired:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetProjectEnvironmentStatusResponseCreationOptionsBlockers.
 const (
 	CapacityExhausted GetProjectEnvironmentStatusResponseCreationOptionsBlockers = "capacityExhausted"
@@ -146,10 +396,34 @@ const (
 	PlanEnding        GetProjectEnvironmentStatusResponseCreationOptionsBlockers = "planEnding"
 )
 
+// Valid indicates whether the value is a known member of the GetProjectEnvironmentStatusResponseCreationOptionsBlockers enum.
+func (e GetProjectEnvironmentStatusResponseCreationOptionsBlockers) Valid() bool {
+	switch e {
+	case CapacityExhausted:
+		return true
+	case IncompleteTerms:
+		return true
+	case PlanEnding:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetProjectEnvironmentStatusResponseCreationOptionsFamily.
 const (
 	Development GetProjectEnvironmentStatusResponseCreationOptionsFamily = "development"
 )
+
+// Valid indicates whether the value is a known member of the GetProjectEnvironmentStatusResponseCreationOptionsFamily enum.
+func (e GetProjectEnvironmentStatusResponseCreationOptionsFamily) Valid() bool {
+	switch e {
+	case Development:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for GetProjectEnvironmentStatusResponseCreationOptionsSource.
 const (
@@ -157,6 +431,20 @@ const (
 	SoldItem     GetProjectEnvironmentStatusResponseCreationOptionsSource = "soldItem"
 	Subscription GetProjectEnvironmentStatusResponseCreationOptionsSource = "subscription"
 )
+
+// Valid indicates whether the value is a known member of the GetProjectEnvironmentStatusResponseCreationOptionsSource enum.
+func (e GetProjectEnvironmentStatusResponseCreationOptionsSource) Valid() bool {
+	switch e {
+	case Fallback:
+		return true
+	case SoldItem:
+		return true
+	case Subscription:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for GetProjectEnvironmentStatusResponseEnvironmentsActionsEditEnvironmentReason.
 const (
@@ -168,6 +456,26 @@ const (
 	GetProjectEnvironmentStatusResponseEnvironmentsActionsEditEnvironmentReasonPermissionRequired     GetProjectEnvironmentStatusResponseEnvironmentsActionsEditEnvironmentReason = "permission-required"
 )
 
+// Valid indicates whether the value is a known member of the GetProjectEnvironmentStatusResponseEnvironmentsActionsEditEnvironmentReason enum.
+func (e GetProjectEnvironmentStatusResponseEnvironmentsActionsEditEnvironmentReason) Valid() bool {
+	switch e {
+	case GetProjectEnvironmentStatusResponseEnvironmentsActionsEditEnvironmentReasonArchived:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsActionsEditEnvironmentReasonDeploymentBusy:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsActionsEditEnvironmentReasonDeploymentUnknown:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsActionsEditEnvironmentReasonInfrastructureNotReady:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsActionsEditEnvironmentReasonPendingRemoval:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsActionsEditEnvironmentReasonPermissionRequired:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetProjectEnvironmentStatusResponseEnvironmentsActionsManageDeploymentReason.
 const (
 	GetProjectEnvironmentStatusResponseEnvironmentsActionsManageDeploymentReasonArchived               GetProjectEnvironmentStatusResponseEnvironmentsActionsManageDeploymentReason = "archived"
@@ -178,6 +486,26 @@ const (
 	GetProjectEnvironmentStatusResponseEnvironmentsActionsManageDeploymentReasonPermissionRequired     GetProjectEnvironmentStatusResponseEnvironmentsActionsManageDeploymentReason = "permission-required"
 )
 
+// Valid indicates whether the value is a known member of the GetProjectEnvironmentStatusResponseEnvironmentsActionsManageDeploymentReason enum.
+func (e GetProjectEnvironmentStatusResponseEnvironmentsActionsManageDeploymentReason) Valid() bool {
+	switch e {
+	case GetProjectEnvironmentStatusResponseEnvironmentsActionsManageDeploymentReasonArchived:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsActionsManageDeploymentReasonDeploymentBusy:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsActionsManageDeploymentReasonDeploymentUnknown:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsActionsManageDeploymentReasonInfrastructureNotReady:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsActionsManageDeploymentReasonPendingRemoval:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsActionsManageDeploymentReasonPermissionRequired:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetProjectEnvironmentStatusResponseEnvironmentsActionsManageMembersReason.
 const (
 	GetProjectEnvironmentStatusResponseEnvironmentsActionsManageMembersReasonArchived               GetProjectEnvironmentStatusResponseEnvironmentsActionsManageMembersReason = "archived"
@@ -187,6 +515,26 @@ const (
 	GetProjectEnvironmentStatusResponseEnvironmentsActionsManageMembersReasonPendingRemoval         GetProjectEnvironmentStatusResponseEnvironmentsActionsManageMembersReason = "pending-removal"
 	GetProjectEnvironmentStatusResponseEnvironmentsActionsManageMembersReasonPermissionRequired     GetProjectEnvironmentStatusResponseEnvironmentsActionsManageMembersReason = "permission-required"
 )
+
+// Valid indicates whether the value is a known member of the GetProjectEnvironmentStatusResponseEnvironmentsActionsManageMembersReason enum.
+func (e GetProjectEnvironmentStatusResponseEnvironmentsActionsManageMembersReason) Valid() bool {
+	switch e {
+	case GetProjectEnvironmentStatusResponseEnvironmentsActionsManageMembersReasonArchived:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsActionsManageMembersReasonDeploymentBusy:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsActionsManageMembersReasonDeploymentUnknown:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsActionsManageMembersReasonInfrastructureNotReady:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsActionsManageMembersReasonPendingRemoval:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsActionsManageMembersReasonPermissionRequired:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for GetProjectEnvironmentStatusResponseEnvironmentsDeploymentStatus.
 const (
@@ -203,6 +551,36 @@ const (
 	GetProjectEnvironmentStatusResponseEnvironmentsDeploymentStatusUnreachable  GetProjectEnvironmentStatusResponseEnvironmentsDeploymentStatus = "unreachable"
 )
 
+// Valid indicates whether the value is a known member of the GetProjectEnvironmentStatusResponseEnvironmentsDeploymentStatus enum.
+func (e GetProjectEnvironmentStatusResponseEnvironmentsDeploymentStatus) Valid() bool {
+	switch e {
+	case GetProjectEnvironmentStatusResponseEnvironmentsDeploymentStatusAbsent:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsDeploymentStatusCreating:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsDeploymentStatusDestroying:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsDeploymentStatusDisconnected:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsDeploymentStatusError:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsDeploymentStatusFailed:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsDeploymentStatusLegacy:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsDeploymentStatusReady:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsDeploymentStatusRestricted:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsDeploymentStatusUnknown:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsDeploymentStatusUnreachable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetProjectEnvironmentStatusResponseEnvironmentsFreeState.
 const (
 	GetProjectEnvironmentStatusResponseEnvironmentsFreeStateProvisioning GetProjectEnvironmentStatusResponseEnvironmentsFreeState = "provisioning"
@@ -212,6 +590,24 @@ const (
 	GetProjectEnvironmentStatusResponseEnvironmentsFreeStateTearingDown  GetProjectEnvironmentStatusResponseEnvironmentsFreeState = "tearing_down"
 )
 
+// Valid indicates whether the value is a known member of the GetProjectEnvironmentStatusResponseEnvironmentsFreeState enum.
+func (e GetProjectEnvironmentStatusResponseEnvironmentsFreeState) Valid() bool {
+	switch e {
+	case GetProjectEnvironmentStatusResponseEnvironmentsFreeStateProvisioning:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsFreeStateReleased:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsFreeStateRunning:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsFreeStateSleeping:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsFreeStateTearingDown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetProjectEnvironmentStatusResponseEnvironmentsFreeTeardown.
 const (
 	GetProjectEnvironmentStatusResponseEnvironmentsFreeTeardownAcknowledged        GetProjectEnvironmentStatusResponseEnvironmentsFreeTeardown = "acknowledged"
@@ -220,6 +616,24 @@ const (
 	GetProjectEnvironmentStatusResponseEnvironmentsFreeTeardownSending             GetProjectEnvironmentStatusResponseEnvironmentsFreeTeardown = "sending"
 	GetProjectEnvironmentStatusResponseEnvironmentsFreeTeardownSupportRequired     GetProjectEnvironmentStatusResponseEnvironmentsFreeTeardown = "support_required"
 )
+
+// Valid indicates whether the value is a known member of the GetProjectEnvironmentStatusResponseEnvironmentsFreeTeardown enum.
+func (e GetProjectEnvironmentStatusResponseEnvironmentsFreeTeardown) Valid() bool {
+	switch e {
+	case GetProjectEnvironmentStatusResponseEnvironmentsFreeTeardownAcknowledged:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsFreeTeardownAwaitingStackReport:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsFreeTeardownRetryable:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsFreeTeardownSending:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsFreeTeardownSupportRequired:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for GetProjectEnvironmentStatusResponseEnvironmentsInfrastructureStatus.
 const (
@@ -237,12 +651,58 @@ const (
 	GetProjectEnvironmentStatusResponseEnvironmentsInfrastructureStatusUnreachable      GetProjectEnvironmentStatusResponseEnvironmentsInfrastructureStatus = "unreachable"
 )
 
+// Valid indicates whether the value is a known member of the GetProjectEnvironmentStatusResponseEnvironmentsInfrastructureStatus enum.
+func (e GetProjectEnvironmentStatusResponseEnvironmentsInfrastructureStatus) Valid() bool {
+	switch e {
+	case GetProjectEnvironmentStatusResponseEnvironmentsInfrastructureStatusCreating:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsInfrastructureStatusDestroying:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsInfrastructureStatusDestroyingFailed:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsInfrastructureStatusDisconnected:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsInfrastructureStatusError:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsInfrastructureStatusFailed:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsInfrastructureStatusLegacy:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsInfrastructureStatusNotProvisioned:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsInfrastructureStatusReady:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsInfrastructureStatusRestricted:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsInfrastructureStatusUnknown:
+		return true
+	case GetProjectEnvironmentStatusResponseEnvironmentsInfrastructureStatusUnreachable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetProjectEnvironmentStatusResponseEnvironmentsLifecycle.
 const (
 	Active         GetProjectEnvironmentStatusResponseEnvironmentsLifecycle = "active"
 	Archived       GetProjectEnvironmentStatusResponseEnvironmentsLifecycle = "archived"
 	PendingRemoval GetProjectEnvironmentStatusResponseEnvironmentsLifecycle = "pending-removal"
 )
+
+// Valid indicates whether the value is a known member of the GetProjectEnvironmentStatusResponseEnvironmentsLifecycle enum.
+func (e GetProjectEnvironmentStatusResponseEnvironmentsLifecycle) Valid() bool {
+	switch e {
+	case Active:
+		return true
+	case Archived:
+		return true
+	case PendingRemoval:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for GetProjectEnvironmentStatusResponseFreeOptionBlockers.
 const (
@@ -253,10 +713,38 @@ const (
 	VerifiedEmailRequired    GetProjectEnvironmentStatusResponseFreeOptionBlockers = "verified_email_required"
 )
 
+// Valid indicates whether the value is a known member of the GetProjectEnvironmentStatusResponseFreeOptionBlockers enum.
+func (e GetProjectEnvironmentStatusResponseFreeOptionBlockers) Valid() bool {
+	switch e {
+	case OrganizationRoleRequired:
+		return true
+	case SharedCapacity:
+		return true
+	case TemporarilyUnavailable:
+		return true
+	case UserQuota:
+		return true
+	case VerifiedEmailRequired:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetProjectEnvironmentStatusResponseFreeOptionFamily.
 const (
 	Free GetProjectEnvironmentStatusResponseFreeOptionFamily = "free"
 )
+
+// Valid indicates whether the value is a known member of the GetProjectEnvironmentStatusResponseFreeOptionFamily enum.
+func (e GetProjectEnvironmentStatusResponseFreeOptionFamily) Valid() bool {
+	switch e {
+	case Free:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for GetProjectEnvironmentStatusResponseFreeOptionQuotaOccupantsState.
 const (
@@ -266,6 +754,24 @@ const (
 	Sleeping     GetProjectEnvironmentStatusResponseFreeOptionQuotaOccupantsState = "sleeping"
 	TearingDown  GetProjectEnvironmentStatusResponseFreeOptionQuotaOccupantsState = "tearing_down"
 )
+
+// Valid indicates whether the value is a known member of the GetProjectEnvironmentStatusResponseFreeOptionQuotaOccupantsState enum.
+func (e GetProjectEnvironmentStatusResponseFreeOptionQuotaOccupantsState) Valid() bool {
+	switch e {
+	case Provisioning:
+		return true
+	case Released:
+		return true
+	case Running:
+		return true
+	case Sleeping:
+		return true
+	case TearingDown:
+		return true
+	default:
+		return false
+	}
+}
 
 // AcceptAgreementResponse defines model for AcceptAgreementResponse.
 type AcceptAgreementResponse struct {
@@ -668,6 +1174,9 @@ type GetProjectEnvironmentStatusProjectId = openapi_types.UUID
 
 // ListProjectEnvironmentsProjectId defines model for listProjectEnvironments-projectId.
 type ListProjectEnvironmentsProjectId = string
+
+// bearerAuthContextKey is the context key for bearerAuth security scheme
+type bearerAuthContextKey string
 
 // ListEnvironmentsParams defines parameters for ListEnvironments.
 type ListEnvironmentsParams struct {
