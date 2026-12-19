@@ -347,6 +347,17 @@ func TestMigratesVersionWrittenAsString(t *testing.T) {
 	}
 }
 
+func TestMigratedEntryWithoutVersionGetsItBeforeID(t *testing.T) {
+	file := `[{"MyExtendedInt":3,"Id":"old","DisplayName":"Old","ConnectionEndpointConfig":{"ServerHost":"tough-falcons.p1.example"}}]`
+	out, _, err := Apply([]byte(file), []Environment{environment("tough-falcons")}, current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "\"MyExtendedInt\": 3,\n    \"Version\": 2,\n    \"Id\": \"tough-falcons\",\n    \"DisplayName\"") {
+		t.Fatalf("expected Version right before Id:\n%s", out)
+	}
+}
+
 func TestRefusesInvalidEnvironment(t *testing.T) {
 	env := environment("tough-falcons")
 	env.ServerPorts = nil

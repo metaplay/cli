@@ -250,3 +250,19 @@ func TestPlanEnvironmentConfigs_LeavesFilesAloneWithoutASupportedSDK(t *testing.
 		}
 	}
 }
+
+func TestFindUnityProjectPaths_StopsAtTheDepthLimit(t *testing.T) {
+	root := t.TempDir()
+	atLimit := filepath.Join("a", "b", "c", "d", "Game")
+	beyondLimit := filepath.Join("a", "b", "c", "d", "e", "Game")
+	makeUnityProject(t, filepath.Join(root, atLimit), true)
+	makeUnityProject(t, filepath.Join(root, beyondLimit), true)
+
+	found, err := findUnityProjectPaths(root, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 1 || found[0] != atLimit {
+		t.Fatalf("expected only %s, got %v", atLimit, found)
+	}
+}

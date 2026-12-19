@@ -250,7 +250,7 @@ func (format Format) apply(entries []*entry, env Environment) (Change, *entry) {
 	case byHost >= 0:
 		e := entries[byHost]
 		previous := e.id()
-		updated := e.set("Version", json.RawMessage("2"))
+		updated := e.setVersion(json.RawMessage("2"))
 		updated = e.set("Id", mustMarshal(env.HumanID)) || updated
 		switch {
 		case !format.setOwned(e, env) && !updated:
@@ -465,6 +465,18 @@ func (e *entry) set(key string, value json.RawMessage) bool {
 	}
 	e.values[key] = value
 	return true
+}
+
+// setVersion sets the entry's Version. An entry without one gets the key where the Unity editor writes it, right
+// before Id, so that the editor's next save does not move it.
+func (e *entry) setVersion(value json.RawMessage) bool {
+	if _, ok := e.values["Version"]; !ok {
+		at := max(slices.Index(e.keys, "Id"), 0)
+		e.keys = slices.Insert(e.keys, at, "Version")
+		e.values["Version"] = value
+		return true
+	}
+	return e.set("Version", value)
 }
 
 func (e *entry) setIfMissing(key string, value json.RawMessage) bool {

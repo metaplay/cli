@@ -51,9 +51,14 @@ func findUnityProjectPath(rootPath string) (string, error) {
 	return found[0], nil
 }
 
+// unityProjectSearchMaxDepth is how many directory levels below the root a Unity project is looked for. It keeps
+// the search fast in a large repository.
+const unityProjectSearchMaxDepth = 5
+
 // findUnityProjectPaths finds the Unity projects within rootPath, at most limit of them (0 for all), in walk
 // order. Returns paths relative to rootPath. Hidden directories, build output and the excluded directories (given
-// as rootPath joined with their relative path) are skipped, and so is everything inside a Unity project.
+// as rootPath joined with their relative path) are skipped, and so is everything inside a Unity project and
+// everything more than unityProjectSearchMaxDepth levels below rootPath.
 func findUnityProjectPaths(rootPath string, limit int, exclude ...string) ([]string, error) {
 	var found []string
 	err := filepath.WalkDir(rootPath, func(path string, entry fs.DirEntry, err error) error {
@@ -86,6 +91,9 @@ func findUnityProjectPaths(rootPath string, limit int, exclude ...string) ([]str
 			if limit > 0 && len(found) >= limit {
 				return filepath.SkipAll
 			}
+			return filepath.SkipDir
+		}
+		if relPath != "." && strings.Count(relPath, string(filepath.Separator))+1 >= unityProjectSearchMaxDepth {
 			return filepath.SkipDir
 		}
 		return nil
