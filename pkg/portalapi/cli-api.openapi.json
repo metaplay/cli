@@ -2313,7 +2313,6 @@
                       "type": "string",
                       "enum": [
                         "no_role",
-                        "self_hosted",
                         "legacy_stack",
                         "incomplete",
                         "not_connected",
