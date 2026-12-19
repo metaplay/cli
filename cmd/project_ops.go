@@ -41,12 +41,12 @@ var unityProjectSearchSkipDirs = map[string]bool{"Library": true, "Temp": true, 
 // Find a Unity project within the specified root path. Returns the path relative to rootPath.
 // Hidden directories (starting with a dot) are skipped.
 func findUnityProjectPath(rootPath string) (string, error) {
-	found, err := findUnityProjectPaths(rootPath, 1)
+	found, err := findUnityProjectPaths(rootPath, 1, nil)
 	if err != nil {
 		return "", err
 	}
 	if len(found) == 0 {
-		return "", fmt.Errorf("unable to find Unity project directory within %s", rootPath)
+		return "", fmt.Errorf("unable to find Unity project directory within %d levels of %s", unityProjectSearchMaxDepth, rootPath)
 	}
 	return found[0], nil
 }
@@ -56,10 +56,10 @@ func findUnityProjectPath(rootPath string) (string, error) {
 const unityProjectSearchMaxDepth = 5
 
 // findUnityProjectPaths finds the Unity projects within rootPath, at most limit of them (0 for all), in walk
-// order. Returns paths relative to rootPath. Hidden directories, build output and the excluded directories (given
-// as rootPath joined with their relative path) are skipped, and so is everything inside a Unity project and
-// everything more than unityProjectSearchMaxDepth levels below rootPath.
-func findUnityProjectPaths(rootPath string, limit int, exclude ...string) ([]string, error) {
+// order. Returns paths relative to rootPath. Hidden directories, build output and the directories below rootPath
+// that skipDir (when given) accepts are skipped, and so is everything inside a Unity project and everything more
+// than unityProjectSearchMaxDepth levels below rootPath.
+func findUnityProjectPaths(rootPath string, limit int, skipDir func(path string) bool) ([]string, error) {
 	var found []string
 	err := filepath.WalkDir(rootPath, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -75,10 +75,8 @@ func findUnityProjectPaths(rootPath string, limit int, exclude ...string) ([]str
 		if path != rootPath && (strings.HasPrefix(entry.Name(), ".") || unityProjectSearchSkipDirs[entry.Name()]) {
 			return filepath.SkipDir
 		}
-		for _, dir := range exclude {
-			if filepath.Clean(path) == filepath.Clean(dir) {
-				return filepath.SkipDir
-			}
+		if path != rootPath && skipDir != nil && skipDir(path) {
+			return filepath.SkipDir
 		}
 
 		relPath, err := filepath.Rel(rootPath, path)

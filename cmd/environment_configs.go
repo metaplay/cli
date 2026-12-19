@@ -5,8 +5,6 @@
 package cmd
 
 import (
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -50,9 +48,7 @@ func planEnvironmentConfigs(project *metaproj.MetaplayProject, portalClient *por
 		if err != nil {
 			return nil, err
 		}
-		if file != nil {
-			files = append(files, *file)
-		}
+		files = append(files, file)
 	}
 
 	response, err := portalClient.ListProjectClientConfigs(project.Config.ProjectHumanID)
@@ -105,15 +101,20 @@ type environmentConfigsFile struct {
 // on its game engine, and Unity is the one engine with environment configs so far. Projects in the SDK directory,
 // and in a directory with a metaplay-project.yaml of its own, are not this game's, so they are skipped.
 func findClientProjectsWithEnvironmentConfigs(project *metaproj.MetaplayProject) ([]string, error) {
-	unityProjects, err := findUnityProjectPaths(project.RelativeDir, 0, project.GetSdkRootDir())
+	sdkRootDir := filepath.Clean(project.GetSdkRootDir())
+	notThisGames := func(dir string) bool {
+		if filepath.Clean(dir) == sdkRootDir {
+			return true
+		}
+		_, err := os.Stat(filepath.Join(dir, metaproj.ConfigFileName))
+		return err == nil
+	}
+	unityProjects, err := findUnityProjectPaths(project.RelativeDir, 0, notThisGames)
 	if err != nil {
 		return nil, clierrors.Wrapf(err, "Failed to look for the game's client projects in %s", project.RelativeDir)
 	}
 	var found []string
 	for _, relPath := range unityProjects {
-		if inNestedMetaplayProject(project.RelativeDir, relPath) {
-			continue
-		}
 		dir := filepath.Join(project.RelativeDir, relPath)
 		for _, file := range []string{environmentconfigs.UnityFilePath, environmentconfigs.UnityLegacyFilePath} {
 			if _, err := os.Stat(filepath.Join(dir, file)); err == nil {
@@ -125,38 +126,24 @@ func findClientProjectsWithEnvironmentConfigs(project *metaproj.MetaplayProject)
 	return found, nil
 }
 
-// inNestedMetaplayProject reports whether a directory below the project directory belongs to another Metaplay
-// project: one with a metaplay-project.yaml of its own, such as an SDK sample copied beside the game.
-func inNestedMetaplayProject(projectDir string, relPath string) bool {
-	for dir := relPath; dir != "." && dir != string(filepath.Separator); dir = filepath.Dir(dir) {
-		if _, err := os.Stat(filepath.Join(projectDir, dir, metaproj.ConfigFileName)); err == nil {
-			return true
-		}
-	}
-	return false
-}
-
-// readUnityEnvironmentConfigs reads and checks a Unity project's EnvironmentConfigs.json. It returns nil for a
-// Unity project that has none, such as a tool that is not a game client.
-func readUnityEnvironmentConfigs(unityDir string) (*environmentConfigsFile, error) {
+// readUnityEnvironmentConfigs reads and checks a Unity project's EnvironmentConfigs.json.
+func readUnityEnvironmentConfigs(unityDir string) (environmentConfigsFile, error) {
 	legacyPath := filepath.Join(unityDir, environmentconfigs.UnityLegacyFilePath)
 	if _, err := os.Stat(legacyPath); err == nil {
-		return nil, clierrors.Newf("Found environment configs in the old location %s", legacyPath).
+		return environmentConfigsFile{}, clierrors.Newf("Found environment configs in the old location %s", legacyPath).
 			WithSuggestion("Open the project in the Unity editor once, so the Metaplay SDK moves them to ProjectSettings/Metaplay")
 	}
 
 	path := filepath.Join(unityDir, environmentconfigs.UnityFilePath)
 	contents, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	} else if err != nil {
-		return nil, clierrors.Wrapf(err, "Failed to read %s", path)
+	if err != nil {
+		return environmentConfigsFile{}, clierrors.Wrapf(err, "Failed to read %s", path)
 	}
 	if err := environmentconfigs.Check(contents); err != nil {
-		return nil, clierrors.Wrapf(err, "Failed to read %s", path).
+		return environmentConfigsFile{}, clierrors.Wrapf(err, "Failed to read %s", path).
 			WithSuggestion("Check that the file is valid JSON, for example by opening the project in the Unity editor")
 	}
-	return &environmentConfigsFile{path, contents}, nil
+	return environmentConfigsFile{path, contents}, nil
 }
 
 func logEnvironmentConfigChange(change environmentconfigs.Change) {
@@ -217,7 +204,7 @@ func environmentsFromPortal(response *portalapi.ListProjectClientConfigsResponse
 		converted := environmentconfigs.Environment{
 			HumanID:         env.EnvironmentId,
 			DisplayName:     env.Name,
-			Type:            env.EnvironmentType,
+			Type:            portalapi.EnvironmentType(env.EnvironmentType),
 			ServerHost:      connection.ServerHost,
 			ServerPorts:     connection.ServerPorts,
 			WebSocketPorts:  connection.WebSocketPorts,

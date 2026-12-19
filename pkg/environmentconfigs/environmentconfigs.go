@@ -23,6 +23,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/metaplay/cli/pkg/portalapi"
 )
 
 // UnityFilePath is the environment config file's path, relative to the Unity project's root.
@@ -34,10 +36,9 @@ var UnityLegacyFilePath = filepath.Join("Assets", "Resources", "Metaplay", "Edit
 
 // Environment is what a game client and the Unity editor need to reach one environment.
 type Environment struct {
-	HumanID     string
-	DisplayName string
-	// Type is the environment's type: development, staging or production.
-	Type            string
+	HumanID         string
+	DisplayName     string
+	Type            portalapi.EnvironmentType
 	ServerHost      string
 	ServerPorts     []int
 	WebSocketPorts  []int
@@ -250,14 +251,13 @@ func (format Format) apply(entries []*entry, env Environment) (Change, *entry) {
 	case byHost >= 0:
 		e := entries[byHost]
 		previous := e.id()
-		updated := e.setVersion(json.RawMessage("2"))
-		updated = e.set("Id", mustMarshal(env.HumanID)) || updated
-		switch {
-		case !format.setOwned(e, env) && !updated:
-		case previous == env.HumanID:
+		e.setCurrentVersion()
+		e.set("Id", mustMarshal(env.HumanID))
+		format.setOwned(e, env)
+		if previous == env.HumanID {
 			// The entry already had the human ID, so only its format is new.
 			change.Outcome = Updated
-		default:
+		} else {
 			change.Outcome, change.PreviousID = Migrated, previous
 		}
 		return change, nil
@@ -271,7 +271,7 @@ func (format Format) apply(entries []*entry, env Environment) (Change, *entry) {
 	default:
 		// The game's own fields are left out, so the SDK's defaults apply.
 		e := &entry{values: map[string]json.RawMessage{}}
-		e.set("Version", json.RawMessage("2"))
+		e.setCurrentVersion()
 		e.set("Id", mustMarshal(env.HumanID))
 		e.set("DisplayName", mustMarshal(env.DisplayName))
 		e.set("Description", json.RawMessage("null"))
@@ -391,7 +391,7 @@ func (format Format) connectionEndpointConfig(env Environment) connectionEndpoin
 	commitIDCheckRule := ""
 	if format.byName {
 		commitIDCheckRule = "Disabled"
-		if env.Type == "development" {
+		if env.Type == portalapi.EnvironmentTypeDevelopment {
 			commitIDCheckRule = "OnlyIfDefined"
 		}
 	}
@@ -413,7 +413,7 @@ func (format Format) clientGameConfigBuildAPIConfig(env Environment) gameConfigB
 	var useIDToken *bool
 	if format.byName {
 		publishPolicy = "UploadOnly"
-		if env.Type == "development" {
+		if env.Type == portalapi.EnvironmentTypeDevelopment {
 			publishPolicy = "AskForConfirmation"
 		}
 		// The Metaplay Portal's export has always given these releases true.
@@ -467,16 +467,13 @@ func (e *entry) set(key string, value json.RawMessage) bool {
 	return true
 }
 
-// setVersion sets the entry's Version. An entry without one gets the key where the Unity editor writes it, right
-// before Id, so that the editor's next save does not move it.
-func (e *entry) setVersion(value json.RawMessage) bool {
+// setCurrentVersion sets the entry's Version to the current format's. An entry without one gets the key where the
+// Unity editor writes it, right before Id, so that the editor's next save does not move it.
+func (e *entry) setCurrentVersion() {
 	if _, ok := e.values["Version"]; !ok {
-		at := max(slices.Index(e.keys, "Id"), 0)
-		e.keys = slices.Insert(e.keys, at, "Version")
-		e.values["Version"] = value
-		return true
+		e.keys = slices.Insert(e.keys, max(slices.Index(e.keys, "Id"), 0), "Version")
 	}
-	return e.set("Version", value)
+	e.values["Version"] = json.RawMessage("2")
 }
 
 func (e *entry) setIfMissing(key string, value json.RawMessage) bool {

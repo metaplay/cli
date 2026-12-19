@@ -51,14 +51,13 @@ func init() {
 			  In a Unity project it is ProjectSettings/Metaplay/EnvironmentConfigs.json. A project with no
 			  such file, such as one with only a web client, is left as it is: the command creates no file.
 
-			The environment configs need Metaplay SDK Release 32 or later, and change like this:
+			The entries of EnvironmentConfigs.json change like this:
 			- An environment with no entry gets a new one, with the environment's human ID as its Id.
 			- An existing entry gets its connection and admin API settings, and its display name, updated.
 			  Its other settings, such as log levels and your game's own fields, are kept.
-			- An entry in the format from before Release 34 that points to the environment's game server
-			  takes the environment's human ID as its Id. If an entry with the human ID also exists, neither
-			  is changed and the environment is reported, so you can remove the one you do not need.
-			- With Release 32 or 33, an entry's Id is the environment's name, as those releases expect.
+			- An entry in an older format that points to the environment's game server takes the
+			  environment's human ID as its Id. If an entry with the human ID also exists, neither is
+			  changed and the environment is reported, so you can remove the one you do not need.
 			- An environment whose config is not available is reported and its entry is left as it is.
 			  Other entries, such as offline and localhost, are not changed. No entry is ever removed.
 
@@ -179,6 +178,10 @@ func (o *updateProjectEnvironmentsOpts) writePlannedFiles(ctx context.Context, p
 	}
 	if o.flagDryRun || plan.FilesToWrite() == 0 {
 		return nil
+	}
+	// WaitForWritable redraws the preview in place, so it has to be on screen first.
+	if len(plan.ReadOnlyFiles()) > 0 {
+		plan.Preview(false)
 	}
 	if err := plan.WaitForWritable(ctx, false); err != nil {
 		return err

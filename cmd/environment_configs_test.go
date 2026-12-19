@@ -173,9 +173,7 @@ func readEnvironmentConfigFiles(project *metaproj.MetaplayProject) ([]environmen
 		if err != nil {
 			return nil, err
 		}
-		if file != nil {
-			files = append(files, *file)
-		}
+		files = append(files, file)
 	}
 	return files, nil
 }
@@ -258,7 +256,7 @@ func TestFindUnityProjectPaths_StopsAtTheDepthLimit(t *testing.T) {
 	makeUnityProject(t, filepath.Join(root, atLimit), true)
 	makeUnityProject(t, filepath.Join(root, beyondLimit), true)
 
-	found, err := findUnityProjectPaths(root, 0)
+	found, err := findUnityProjectPaths(root, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
