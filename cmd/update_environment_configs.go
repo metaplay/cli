@@ -345,10 +345,3 @@ func environmentsFromPortal(response *portalapi.ListProjectClientConfigsResponse
 	}
 	return environments, unavailable
 }
-
-func derefString(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
-}
