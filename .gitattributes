@@ -2,3 +2,4 @@
 /pkg/portalapi/models.gen.go text eol=lf
 /internal/tenantapi/openapi.json text eol=lf
 /internal/tenantapi/bindings.gen.go text eol=lf
+/pkg/environmentconfigs/testdata/*.json text eol=lf

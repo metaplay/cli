@@ -1,0 +1,92 @@
+[
+  {
+    "Id": "Dev tough-falcons",
+    "DisplayName": "Dev tough-falcons",
+    "Description": "mine",
+    "DoNotBuildForDevices": true,
+    "ConnectionEndpointConfig": {
+      "ServerHost": "tough-falcons.p1.example",
+      "ServerPort": 9339,
+      "ServerPortForWebSocket": 9380,
+      "EnableTls": true,
+      "CdnBaseUrl": "https://tough-falcons-assets.p1.example/",
+      "PublicWebApiUrl": "https://tough-falcons-public.p1.example/",
+      "CommitIdCheckRule": "OnlyIfDefined",
+      "BackupGateways": [
+        {
+          "Id": "",
+          "ServerHost": "tough-falcons.p1.example",
+          "ServerPort": 9340
+        }
+      ],
+      "IsOfflineMode": false
+    },
+    "ClientLoggingConfig": {
+      "LogLevel": "Debug",
+      "LogLevelOverrides": []
+    },
+    "ClientGameConfigBuildApiConfig": {
+      "AdminApiBaseUrl": "https://tough-falcons-admin.p1.example/api/",
+      "GameConfigPublishPolicy": "AskForConfirmation",
+      "AdminApiAuthenticationTokenProvider": "OAuth2",
+      "AdminApiCredentialsPath": "",
+      "AdminApiUseOpenIdConnectIdToken": true,
+      "AdminApiOAuth2Settings": {
+        "ClientId": "tough-falcons",
+        "ClientSecret": "secret&<x>",
+        "AuthorizationEndpoint": "https://auth.metaplay.dev/oauth2/auth",
+        "TokenEndpoint": "https://auth.metaplay.dev/oauth2/token",
+        "Audience": "tough-falcons",
+        "LocalCallbackUrls": [
+          "http://localhost:42543/oauth2/"
+        ],
+        "UseStateParameter": true
+      }
+    }
+  },
+  {
+    "Id": "Dev new-env",
+    "DisplayName": "Dev new-env",
+    "Description": null,
+    "DoNotBuildForDevices": false,
+    "ConnectionEndpointConfig": {
+      "ServerHost": "new-env.p1.example",
+      "ServerPort": 9339,
+      "ServerPortForWebSocket": 9380,
+      "EnableTls": true,
+      "CdnBaseUrl": "https://new-env-assets.p1.example/",
+      "PublicWebApiUrl": "https://new-env-public.p1.example/",
+      "CommitIdCheckRule": "Disabled",
+      "BackupGateways": [
+        {
+          "Id": "",
+          "ServerHost": "new-env.p1.example",
+          "ServerPort": 9340
+        }
+      ],
+      "IsOfflineMode": false
+    },
+    "ClientLoggingConfig": {
+      "LogLevel": "Debug",
+      "LogLevelOverrides": []
+    },
+    "ClientGameConfigBuildApiConfig": {
+      "AdminApiBaseUrl": "https://new-env-admin.p1.example/api/",
+      "GameConfigPublishPolicy": "UploadOnly",
+      "AdminApiAuthenticationTokenProvider": "OAuth2",
+      "AdminApiCredentialsPath": "",
+      "AdminApiUseOpenIdConnectIdToken": true,
+      "AdminApiOAuth2Settings": {
+        "ClientId": "new-env",
+        "ClientSecret": "secret&<x>",
+        "AuthorizationEndpoint": "https://auth.metaplay.dev/oauth2/auth",
+        "TokenEndpoint": "https://auth.metaplay.dev/oauth2/token",
+        "Audience": "new-env",
+        "LocalCallbackUrls": [
+          "http://localhost:42543/oauth2/"
+        ],
+        "UseStateParameter": true
+      }
+    }
+  }
+]

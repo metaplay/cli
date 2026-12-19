@@ -359,7 +359,7 @@
             }
           },
           "409": {
-            "description": "Known error codes include ACCOUNT_CONFLICT, ENVIRONMENT_PROVISIONING, ENVIRONMENT_REMOVAL_REQUIRES_SUPPORT.",
+            "description": "Known error codes include ACCOUNT_CONFLICT, ENVIRONMENT_PROVISIONING, ENVIRONMENT_REMOVAL_REQUIRES_SUPPORT, ORG-FROZEN-00001.",
             "content": {
               "application/json": {
                 "schema": {
@@ -832,6 +832,105 @@
         }
       }
     },
+    "/api/cli/v1/projects/{projectId}/client-configs": {
+      "get": {
+        "operationId": "listProjectClientConfigs",
+        "x-requires-agreements": true,
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z]+(-[a-z]+){1,2}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListProjectClientConfigsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Known error codes include INVALID_REQUEST.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Known error codes include UNAUTHORIZED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Known error codes include AGREEMENT_REQUIRED, FORBIDDEN.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Known error codes include PROJECT_NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Known error codes include ACCOUNT_CONFLICT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Known error codes include INTERNAL_ERROR.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Known error codes include SERVICE_UNAVAILABLE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/cli/v1/projects/{projectId}/environment-status": {
       "get": {
         "operationId": "getProjectEnvironmentStatus",
@@ -1123,7 +1222,7 @@
             }
           },
           "409": {
-            "description": "Known error codes include ACCOUNT_CONFLICT, CREATION_OPTION_UNAVAILABLE, ENVIRONMENT_NAME_TAKEN, FREE_SHARED_CAPACITY, FREE_USER_QUOTA.",
+            "description": "Known error codes include ACCOUNT_CONFLICT, CREATION_OPTION_UNAVAILABLE, ENVIRONMENT_NAME_TAKEN, FREE_SHARED_CAPACITY, FREE_USER_QUOTA, ORG-FROZEN-00001.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2077,6 +2176,176 @@
         },
         "required": [
           "organizations"
+        ]
+      },
+      "ListProjectClientConfigsResponse": {
+        "type": "object",
+        "properties": {
+          "environments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "environmentId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "stackDomain": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "environmentType": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "clientConfig": {
+                  "type": "object",
+                  "properties": {
+                    "connection": {
+                      "type": "object",
+                      "properties": {
+                        "serverHost": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "serverPorts": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "webSocketPorts": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "tls": {
+                          "type": "boolean"
+                        },
+                        "cdnBaseUrl": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "publicWebApiUrl": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "serverHost",
+                        "serverPorts",
+                        "webSocketPorts",
+                        "tls",
+                        "cdnBaseUrl",
+                        "publicWebApiUrl"
+                      ]
+                    },
+                    "adminApi": {
+                      "type": "object",
+                      "properties": {
+                        "baseUrl": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "oauth2": {
+                          "type": "object",
+                          "properties": {
+                            "clientId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "clientSecret": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "audience": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "authorizationEndpoint": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "tokenEndpoint": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "localCallback": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "useStateParameter": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "clientId",
+                            "clientSecret",
+                            "audience",
+                            "authorizationEndpoint",
+                            "tokenEndpoint",
+                            "localCallback",
+                            "useStateParameter"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "baseUrl",
+                        "oauth2"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "connection",
+                    "adminApi"
+                  ]
+                },
+                "unavailable": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "no_role",
+                        "incomplete",
+                        "not_connected",
+                        "unsupported",
+                        "invalid",
+                        "unavailable",
+                        "unreachable"
+                      ]
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "reason"
+                  ]
+                }
+              },
+              "required": [
+                "environmentId",
+                "stackDomain",
+                "name",
+                "environmentType"
+              ]
+            }
+          }
+        },
+        "required": [
+          "environments"
         ]
       },
       "GetProjectEnvironmentStatusResponse": {
