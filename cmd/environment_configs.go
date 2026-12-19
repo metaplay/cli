@@ -20,131 +20,45 @@ import (
 	"github.com/metaplay/cli/pkg/portalapi"
 	"github.com/metaplay/cli/pkg/styles"
 	"github.com/rs/zerolog/log"
-	"github.com/spf13/cobra"
 )
 
-// Command for writing the client configs of the project's environments into the game client's
-// EnvironmentConfigs.json, from the Metaplay Portal.
-type updateEnvironmentConfigsOpts struct {
-	flagDryRun bool
-}
-
-func init() {
-	o := updateEnvironmentConfigsOpts{}
-
-	cmd := &cobra.Command{
-		Use:     "environment-configs [flags]",
-		Aliases: []string{"env-configs"},
-		Short:   "Write the project's environments into the game client's environment configs",
-		Run:     runCommand(&o),
-		Long: renderLong(&o, `
-			Write the client configs of the project's environments into the game client's
-			EnvironmentConfigs.json, from the Metaplay Portal.
-
-			Requires Metaplay SDK Release 32 or later. The file is found from the project directory, the one
-			that holds metaplay-project.yaml. In a Unity project it is
-			ProjectSettings/Metaplay/EnvironmentConfigs.json. If the project holds more than one client project
-			with environment configs, each one is updated.
-
-			The file is the game client's list of the cloud environments it can connect to. It changes like this:
-			- An environment with no entry gets a new one, with the environment's human ID as its Id.
-			- An existing entry gets its connection and admin API settings, and its display name, updated.
-			  Its other settings, such as log levels and your game's own fields, are kept.
-			- An entry in the format from before Release 34 that points to the environment's game server
-			  takes the environment's human ID as its Id.
-			- If both such an old-format entry and an entry with the human ID exist, neither is changed and the
-			  environment is reported, so you can remove the one you do not need.
-
-			With Release 32 or 33, an entry's Id is the environment's name, as those releases expect. Renaming
-			an environment in the Metaplay Portal then adds a second entry.
-
-			Only the environments you can access are written. An environment whose config is not available is
-			reported and its entry is left as it is. Entries for other environments, such as offline and
-			localhost, are not changed, and no entry is ever removed.
-
-			A project with no environment configs file, such as one with only a web client, is left as it
-			is: the command creates no file.
-
-			In Unity, close the Environment Configs window before running this, or click its 'Refresh Editor
-			From File' button afterwards. Otherwise the window can save its own copy over the file.
-
-			Related commands:
-			- 'metaplay update project-environments' updates the environments in metaplay-project.yaml.
-		`),
-		Example: renderExample(`
-			# Write the project's environments into the game client's environment configs.
-			metaplay update environment-configs
-
-			# Show what would change without writing anything.
-			metaplay update environment-configs --dry-run
-		`),
-	}
-
-	cmd.Flags().BoolVar(&o.flagDryRun, "dry-run", false, "Show what would change without writing the file")
-
-	updateCmd.AddCommand(cmd)
-}
-
-func (o *updateEnvironmentConfigsOpts) Prepare(cmd *cobra.Command, args []string) error {
-	return nil
-}
-
-func (o *updateEnvironmentConfigsOpts) Run(cmd *cobra.Command) error {
-	project, err := resolveProject()
+// updateEnvironmentConfigs writes the client configs of the project's environments into the game client's
+// EnvironmentConfigs.json, from the Metaplay Portal. A project with no such file, such as one with only a web
+// client, has nothing to update, and none is created.
+func updateEnvironmentConfigs(ctx context.Context, project *metaproj.MetaplayProject, portalClient *portalapi.Client) error {
+	files, err := readEnvironmentConfigFiles(project)
 	if err != nil {
 		return err
 	}
-	sdkMetadata, err := project.SdkMetadata()
-	if err != nil {
-		return err
-	}
-	format, ok := environmentconfigs.FormatForSDK(sdkMetadata.SdkVersion.Segments()[0])
-	if !ok {
-		return clierrors.Newf("Metaplay SDK Release %d or later is required, this project uses %s", environmentconfigs.MinSDKRelease, sdkMetadata.SdkVersion).
-			WithSuggestion("Contact Metaplay support to configure your environments in the game client")
-	}
-
-	// Check the files before logging in, so a problem with one does not wait for a login.
-	found, err := readEnvironmentConfigFiles(project)
-	if err != nil {
-		return err
-	}
-	// A game whose clients keep no environment configs, such as a web client, has nothing to update.
-	if len(found) == 0 {
-		log.Info().Msgf("No environment configs found in %s, so there is nothing to update.", project.RelativeDir)
-		log.Info().Msg(styles.RenderMuted("A Unity project gets ProjectSettings/Metaplay/EnvironmentConfigs.json when it is first opened in the Unity editor with the Metaplay SDK."))
+	if len(files) == 0 {
 		return nil
-	}
-
-	authProvider, err := getAuthProvider(project, "metaplay")
-	if err != nil {
-		return err
-	}
-	tokenSet, err := tui.RequireLoggedIn(cmd.Context(), authProvider)
-	if err != nil {
-		return err
 	}
 
 	log.Info().Msg("")
 	log.Info().Msg(styles.RenderTitle("Update Environment Configs from Portal"))
 	log.Info().Msg("")
 
-	response, err := portalapi.NewClient(tokenSet).ListProjectClientConfigs(project.Config.ProjectHumanID)
-	if err != nil {
-		return clierrors.Wrap(err, "Failed to fetch the environment configs from the Metaplay Portal")
-	}
-
-	// Read the files again, so an edit saved during the login is not written over.
-	files, err := readEnvironmentConfigFiles(project)
+	sdkMetadata, err := project.SdkMetadata()
 	if err != nil {
 		return err
 	}
-	return o.updateFiles(cmd.Context(), files, response, format)
+	format, ok := environmentconfigs.FormatForSDK(sdkMetadata.SdkVersion.Segments()[0])
+	if !ok {
+		log.Warn().Msgf("The game client's environment configs were not updated: Metaplay SDK Release %d or later is required, and this project uses %s.",
+			environmentconfigs.MinSDKRelease, sdkMetadata.SdkVersion)
+		return nil
+	}
+
+	response, err := portalClient.ListProjectClientConfigs(project.Config.ProjectHumanID)
+	if err != nil {
+		return clierrors.Wrap(err, "Failed to fetch the environment configs from the Metaplay Portal")
+	}
+	return updateEnvironmentConfigFiles(ctx, files, response, format)
 }
 
-// updateFiles applies the Portal's configs to each file. An environment the Portal reports no complete config
+// updateEnvironmentConfigFiles applies the Portal's configs to each file. An environment the Portal reports no complete config
 // for is reported once and written to no file, so its entries keep whatever they held before.
-func (o *updateEnvironmentConfigsOpts) updateFiles(ctx context.Context, files []environmentConfigsFile, response *portalapi.ListProjectClientConfigsResponse, format environmentconfigs.Format) error {
+func updateEnvironmentConfigFiles(ctx context.Context, files []environmentConfigsFile, response *portalapi.ListProjectClientConfigsResponse, format environmentconfigs.Format) error {
 	environments, unavailable := environmentsFromPortal(response)
 	if len(response.Environments) == 0 {
 		log.Info().Msg(styles.RenderMuted("You can access no environments in this project."))
@@ -160,7 +74,7 @@ func (o *updateEnvironmentConfigsOpts) updateFiles(ctx context.Context, files []
 		if len(files) > 1 {
 			log.Info().Msgf("%s:", styles.RenderTechnical(file.path))
 		}
-		if err := o.updateFile(ctx, file, environments, format); err != nil {
+		if err := updateEnvironmentConfigFile(ctx, file, environments, format); err != nil {
 			return err
 		}
 		if len(files) > 1 {
@@ -239,8 +153,8 @@ func readUnityEnvironmentConfigs(unityDir string) (*environmentConfigsFile, erro
 	return &environmentConfigsFile{path, contents}, nil
 }
 
-// updateFile applies the environments to one file and writes it if it changed.
-func (o *updateEnvironmentConfigsOpts) updateFile(ctx context.Context, file environmentConfigsFile, environments []environmentconfigs.Environment, format environmentconfigs.Format) error {
+// updateEnvironmentConfigFile applies the environments to one file and writes it if it changed.
+func updateEnvironmentConfigFile(ctx context.Context, file environmentConfigsFile, environments []environmentconfigs.Environment, format environmentconfigs.Format) error {
 	updated, changes, err := environmentconfigs.Apply(file.contents, environments, format)
 	if err != nil {
 		return clierrors.Wrapf(err, "Failed to update %s", file.path)
@@ -262,8 +176,6 @@ func (o *updateEnvironmentConfigsOpts) updateFile(ctx context.Context, file envi
 		log.Info().Msgf("%s was not changed.", path)
 	case bytes.Equal(updated, file.contents):
 		log.Info().Msgf("%s is up to date.", path)
-	case o.flagDryRun:
-		log.Info().Msgf("Dry run: %s was not written.", path)
 	default:
 		plan := filesetwriter.NewPlan(tui.IsInteractiveMode()).AddUpdate(file.path, updated, 0o644, "update environment configs")
 		if err := plan.Scan(); err != nil {

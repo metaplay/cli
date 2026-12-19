@@ -21,8 +21,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Command for updating the 'environments' section in the 'metaplay-project.yaml'. The environments
-// infos are fetched from the portal using the projectID (human ID) specified in the YAML file.
+// Command for updating the project's environments from the portal, using the projectID (human ID) specified
+// in the YAML file: the 'environments' section in the 'metaplay-project.yaml', and the game client's
+// environment configs.
 type updateProjectEnvironmentsOpts struct {
 }
 
@@ -32,10 +33,31 @@ func init() {
 	cmd := &cobra.Command{
 		Use:     "project-environments [flags]",
 		Aliases: []string{"project-envs"},
-		Short:   "Update the project's environments in the metaplay-project.yaml",
+		Short:   "Update the project's environments in the metaplay-project.yaml and the game client",
 		Run:     runCommand(&o),
 		Long: renderLong(&o, `
-			Update the environments in the metaplay-project.yaml from the Metaplay Portal.
+			Update the project's environments from the Metaplay Portal. Run this after adding or changing an
+			environment, and commit the files it changes.
+
+			It updates two files:
+			- metaplay-project.yaml: the 'environments' section.
+			- The game client's EnvironmentConfigs.json: the cloud environments the client can connect to.
+			  In a Unity project it is ProjectSettings/Metaplay/EnvironmentConfigs.json. A project with no
+			  such file, such as one with only a web client, is left as it is: the command creates no file.
+
+			The environment configs need Metaplay SDK Release 32 or later, and change like this:
+			- An environment with no entry gets a new one, with the environment's human ID as its Id.
+			- An existing entry gets its connection and admin API settings, and its display name, updated.
+			  Its other settings, such as log levels and your game's own fields, are kept.
+			- An entry in the format from before Release 34 that points to the environment's game server
+			  takes the environment's human ID as its Id. If an entry with the human ID also exists, neither
+			  is changed and the environment is reported, so you can remove the one you do not need.
+			- With Release 32 or 33, an entry's Id is the environment's name, as those releases expect.
+			- An environment whose config is not available is reported and its entry is left as it is.
+			  Other entries, such as offline and localhost, are not changed. No entry is ever removed.
+
+			In Unity, close the Environment Configs window before running this, or click its 'Refresh Editor
+			From File' button afterwards. Otherwise the window can save its own copy over the file.
 
 			Related commands:
 			- 'metaplay deploy server' ...
@@ -76,7 +98,11 @@ func (o *updateProjectEnvironmentsOpts) Run(cmd *cobra.Command) error {
 	log.Info().Msg(styles.RenderTitle("Update Environments from Portal"))
 	log.Info().Msg("")
 
-	return o.syncProjectEnvironments(project, portalapi.NewClient(tokenSet))
+	portalClient := portalapi.NewClient(tokenSet)
+	if err := o.syncProjectEnvironments(project, portalClient); err != nil {
+		return err
+	}
+	return updateEnvironmentConfigs(cmd.Context(), project, portalClient)
 }
 
 func (o *updateProjectEnvironmentsOpts) syncProjectEnvironments(project *metaproj.MetaplayProject, portalClient *portalapi.Client) error {
