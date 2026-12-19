@@ -6,85 +6,88 @@ package cmd
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 
 	clierrors "github.com/metaplay/cli/internal/errors"
-	"github.com/metaplay/cli/internal/tui"
 	"github.com/metaplay/cli/pkg/environmentconfigs"
-	"github.com/metaplay/cli/pkg/filesetwriter"
 	"github.com/metaplay/cli/pkg/metaproj"
 	"github.com/metaplay/cli/pkg/portalapi"
 	"github.com/metaplay/cli/pkg/styles"
 	"github.com/rs/zerolog/log"
 )
 
-// updateEnvironmentConfigs writes the client configs of the project's environments into the game client's
-// EnvironmentConfigs.json, from the Metaplay Portal. A project with no such file, such as one with only a web
-// client, has nothing to update, and none is created.
-func updateEnvironmentConfigs(ctx context.Context, project *metaproj.MetaplayProject, portalClient *portalapi.Client) error {
+// plannedFile is a file the command means to write, computed before anything is written.
+type plannedFile struct {
+	path     string
+	original []byte
+	updated  []byte
+}
+
+func (f plannedFile) changed() bool { return !bytes.Equal(f.original, f.updated) }
+
+// planEnvironmentConfigs computes the game client's EnvironmentConfigs.json files with the client configs of the
+// project's environments from the Metaplay Portal. It writes nothing. A project with no such file, such as one
+// with only a web client, or with an SDK older than the file format this knows, gets no plan and one line saying why.
+func planEnvironmentConfigs(project *metaproj.MetaplayProject, portalClient *portalapi.Client) ([]plannedFile, error) {
+	log.Info().Msg("")
 	files, err := readEnvironmentConfigFiles(project)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(files) == 0 {
-		return nil
+		log.Info().Msg(styles.RenderMuted("No game client with an EnvironmentConfigs.json found, so there are no environment configs to update."))
+		return nil, nil
 	}
-
-	log.Info().Msg("")
-	log.Info().Msg(styles.RenderTitle("Update Environment Configs from Portal"))
-	log.Info().Msg("")
-
 	sdkMetadata, err := project.SdkMetadata()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	format, ok := environmentconfigs.FormatForSDK(sdkMetadata.SdkVersion.Segments()[0])
 	if !ok {
-		log.Warn().Msgf("The game client's environment configs were not updated: Metaplay SDK Release %d or later is required, and this project uses %s.",
+		log.Warn().Msgf("EnvironmentConfigs.json was not updated: it needs Metaplay SDK Release %d or later, and this project uses %s.",
 			environmentconfigs.MinSDKRelease, sdkMetadata.SdkVersion)
-		return nil
+		return nil, nil
 	}
 
 	response, err := portalClient.ListProjectClientConfigs(project.Config.ProjectHumanID)
 	if err != nil {
-		return clierrors.Wrap(err, "Failed to fetch the environment configs from the Metaplay Portal")
+		return nil, clierrors.Wrap(err, "Failed to fetch the environment configs from the Metaplay Portal")
 	}
-	return updateEnvironmentConfigFiles(ctx, files, response, format)
+	return planEnvironmentConfigFiles(files, response, format)
 }
 
-// updateEnvironmentConfigFiles applies the Portal's configs to each file. An environment the Portal reports no complete config
-// for is reported once and written to no file, so its entries keep whatever they held before.
-func updateEnvironmentConfigFiles(ctx context.Context, files []environmentConfigsFile, response *portalapi.ListProjectClientConfigsResponse, format environmentconfigs.Format) error {
+// planEnvironmentConfigFiles applies the Portal's configs to each file's contents and says what changes in each.
+// An environment the Portal reports no complete config for is reported once and applied to no file, so its
+// entries keep whatever they held before.
+func planEnvironmentConfigFiles(files []environmentConfigsFile, response *portalapi.ListProjectClientConfigsResponse, format environmentconfigs.Format) ([]plannedFile, error) {
 	environments, unavailable := environmentsFromPortal(response)
-	if len(response.Environments) == 0 {
-		log.Info().Msg(styles.RenderMuted("You can access no environments in this project."))
-	}
-	for _, skip := range unavailable {
-		log.Warn().Msgf("  %s %s: not updated, %s", styles.RenderWarning("!"), styles.RenderTechnical(skip.humanID), skip.reason)
-	}
-	if len(unavailable) > 0 {
-		log.Info().Msg("")
-	}
-
+	var planned []plannedFile
 	for _, file := range files {
-		if len(files) > 1 {
-			log.Info().Msgf("%s:", styles.RenderTechnical(file.path))
+		log.Info().Msgf("%s:", styles.RenderTechnical(file.path))
+		for _, skip := range unavailable {
+			log.Warn().Msgf("  %s %s: not updated, %s", styles.RenderWarning("!"), styles.RenderTechnical(skip.humanID), skip.reason)
 		}
-		if err := updateEnvironmentConfigFile(ctx, file, environments, format); err != nil {
-			return err
+		updated, changes, err := environmentconfigs.Apply(file.contents, environments, format)
+		if err != nil {
+			return nil, clierrors.Wrapf(err, "Failed to update %s", file.path)
 		}
-		if len(files) > 1 {
-			log.Info().Msg("")
+		migrated := false
+		for _, change := range changes {
+			logEnvironmentConfigChange(change)
+			migrated = migrated || change.Outcome == environmentconfigs.Migrated
 		}
+		if len(response.Environments) == 0 {
+			log.Info().Msg(styles.RenderMuted("  No visible environments. File left unchanged."))
+		}
+		if migrated {
+			log.Info().Msg(styles.RenderMuted("  A renamed environment that was your active one must be selected again in the Unity editor."))
+		}
+		planned = append(planned, plannedFile{file.path, file.contents, updated})
 	}
-	if len(unavailable) > 0 {
-		log.Warn().Msgf("%d environment(s) have no config available and were not updated, see above.", len(unavailable))
-	}
-	return nil
+	return planned, nil
 }
 
 // environmentConfigsFile is one client project's EnvironmentConfigs.json.
@@ -153,51 +156,6 @@ func readUnityEnvironmentConfigs(unityDir string) (*environmentConfigsFile, erro
 	return &environmentConfigsFile{path, contents}, nil
 }
 
-// updateEnvironmentConfigFile applies the environments to one file and writes it if it changed.
-func updateEnvironmentConfigFile(ctx context.Context, file environmentConfigsFile, environments []environmentconfigs.Environment, format environmentconfigs.Format) error {
-	updated, changes, err := environmentconfigs.Apply(file.contents, environments, format)
-	if err != nil {
-		return clierrors.Wrapf(err, "Failed to update %s", file.path)
-	}
-	conflicts := 0
-	migrated := false
-	for _, change := range changes {
-		logEnvironmentConfigChange(change)
-		if change.Outcome == environmentconfigs.Conflict {
-			conflicts++
-		}
-		migrated = migrated || change.Outcome == environmentconfigs.Migrated
-	}
-
-	log.Info().Msg("")
-	path := styles.RenderTechnical(file.path)
-	switch {
-	case bytes.Equal(updated, file.contents) && conflicts > 0:
-		log.Info().Msgf("%s was not changed.", path)
-	case bytes.Equal(updated, file.contents):
-		log.Info().Msgf("%s is up to date.", path)
-	default:
-		plan := filesetwriter.NewPlan(tui.IsInteractiveMode()).AddUpdate(file.path, updated, 0o644, "update environment configs")
-		if err := plan.Scan(); err != nil {
-			return err
-		}
-		if err := plan.WaitForWritable(ctx, false); err != nil {
-			return err
-		}
-		if err := plan.Execute(); err != nil {
-			return err
-		}
-		log.Info().Msg(styles.RenderMuted("If the Environment Configs window is open in the Unity editor, click 'Refresh Editor From File'."))
-	}
-	if migrated {
-		log.Info().Msg(styles.RenderMuted("A renamed environment that was your active one must be selected again in the Unity editor."))
-	}
-	if conflicts > 0 {
-		log.Warn().Msgf("%d environment(s) were not updated in this file, see above.", conflicts)
-	}
-	return nil
-}
-
 func logEnvironmentConfigChange(change environmentconfigs.Change) {
 	id := styles.RenderTechnical(change.HumanID)
 	switch change.Outcome {
@@ -210,7 +168,7 @@ func logEnvironmentConfigChange(change environmentconfigs.Change) {
 	case environmentconfigs.Unchanged:
 		log.Info().Msgf("  %s %s: up to date", styles.RenderMuted("="), id)
 	case environmentconfigs.Conflict:
-		log.Warn().Msgf("  %s %s: not updated, because both %s and %s point to its game server. Remove the one you do not need in the Unity editor, and run this again",
+		log.Warn().Msgf("  %s %s: not updated, because both %s and %s point to its game server. Remove the one you do not need in the Unity editor, and run this command again",
 			styles.RenderWarning("!"), id, styles.RenderTechnical(change.PreviousID), styles.RenderTechnical(change.ConflictingID))
 	default:
 		log.Panic().Msgf("Unknown environment config outcome %d", change.Outcome)
@@ -228,7 +186,17 @@ type unavailableEnvironment struct {
 func environmentsFromPortal(response *portalapi.ListProjectClientConfigsResponse) ([]environmentconfigs.Environment, []unavailableEnvironment) {
 	var environments []environmentconfigs.Environment
 	var unavailable []unavailableEnvironment
+	// The file identifies an entry by the environment's ID alone, so an ID on two stacks cannot be written.
+	stacks := make(map[string]int)
 	for _, env := range response.Environments {
+		stacks[env.EnvironmentId]++
+	}
+	for _, env := range response.Environments {
+		if stacks[env.EnvironmentId] > 1 {
+			unavailable = append(unavailable, unavailableEnvironment{env.EnvironmentId,
+				"this environment ID exists on more than one stack, here on " + env.StackDomain})
+			continue
+		}
 		config := env.ClientConfig
 		if config == nil {
 			unavailable = append(unavailable, unavailableEnvironment{env.EnvironmentId, env.Unavailable.Reason})

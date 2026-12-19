@@ -353,7 +353,7 @@ func webClientEndpoints(deployment *envapi.Deployment) ([]byte, error) {
 	if len(deployment.ServerWebSocketPorts) > 0 {
 		endpoints.ServerPortForWebSocket = deployment.ServerWebSocketPorts[0]
 	}
-	if deployment.ServerTLSCert != "" {
+	if deployment.ServerTLS {
 		enableTLS := true
 		endpoints.EnableTLS = &enableTLS
 	}

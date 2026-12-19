@@ -92,15 +92,22 @@ func (env Environment) Validate() error {
 }
 
 // Format is how a release of the Metaplay SDK stores an environment in the file.
+//
+// LEGACY: SDK Releases 32 and 33 store an environment differently from Release 34 and later. Every piece of code
+// for those two releases is marked TODO(legacy-sdk-32-33). Remove them all, and raise MinSDKRelease to 34, when
+// Release 34 is the oldest supported SDK release: `git grep 'TODO(legacy-sdk-32-33)'` lists them.
 type Format struct {
+	// TODO(legacy-sdk-32-33): remove with applyByName.
 	// byName is the format of Releases 32 and 33: an entry's Id is the environment's name, and it has no Version.
 	byName bool
+	// TODO(legacy-sdk-32-33): remove, every release from 33 writes the display name.
 	// displayName is whether the release's editor also writes the environment's name as the display name.
 	displayName bool
 	// mutationDetection is whether the release's entries have GameConfigMutationDetection.
 	mutationDetection bool
 }
 
+// TODO(legacy-sdk-32-33): raise to 34.
 // MinSDKRelease is the oldest SDK release whose file this package can write.
 const MinSDKRelease = 32
 
@@ -110,6 +117,7 @@ func FormatForSDK(release int) (Format, bool) {
 	if release < MinSDKRelease {
 		return Format{}, false
 	}
+	// TODO(legacy-sdk-32-33): drop byName and displayName.
 	return Format{byName: release < 34, displayName: release >= 33, mutationDetection: release >= 38}, true
 }
 
@@ -188,6 +196,7 @@ func Apply(file []byte, environments []Environment, format Format) ([]byte, []Ch
 // apply finds the environment's entry as the Unity editor does: first an old-format entry for the same server
 // host, then the entry with the human ID. It updates that entry in place, or returns a new one to append.
 func (format Format) apply(entries []*entry, env Environment) (Change, *entry) {
+	// TODO(legacy-sdk-32-33): remove this branch.
 	if format.byName {
 		return format.applyByName(entries, env)
 	}
@@ -250,7 +259,8 @@ func (format Format) apply(entries []*entry, env Environment) (Change, *entry) {
 	}
 }
 
-// applyByName finds the environment's entry as the Unity editor of Releases 32 and 33 does: the entry whose Id
+// TODO(legacy-sdk-32-33): remove this function.
+// LEGACY: applyByName finds the environment's entry as the Unity editor of Releases 32 and 33 does: the entry whose Id
 // is the environment's name. It updates that entry in place, or returns a new one to append. Renaming an
 // environment in the Portal therefore adds a second entry, as it does in those editors.
 func (format Format) applyByName(entries []*entry, env Environment) (Change, *entry) {
@@ -278,6 +288,7 @@ func (format Format) applyByName(entries []*entry, env Environment) (Change, *en
 // An entry's own logging config is kept, so a developer's log level overrides survive.
 func (format Format) setOwned(e *entry, env Environment) bool {
 	updated := false
+	// TODO(legacy-sdk-32-33): set the display name unconditionally.
 	if format.displayName {
 		updated = e.set("DisplayName", mustMarshal(env.DisplayName))
 	}
@@ -302,7 +313,7 @@ type connectionEndpoint struct {
 	EnableTLS              bool            `json:"EnableTls"`
 	CdnBaseURL             string          `json:"CdnBaseUrl"`
 	PublicWebAPIURL        string          `json:"PublicWebApiUrl"`
-	CommitIDCheckRule      string          `json:"CommitIdCheckRule,omitempty"` // Releases 32 and 33 only.
+	CommitIDCheckRule      string          `json:"CommitIdCheckRule,omitempty"` // TODO(legacy-sdk-32-33): Releases 32 and 33 only.
 	BackupGateways         []serverGateway `json:"BackupGateways"`
 	IsOfflineMode          bool            `json:"IsOfflineMode"`
 }
@@ -319,10 +330,10 @@ type oauth2Settings struct {
 
 type gameConfigBuildAPIConfig struct {
 	AdminAPIBaseURL                     string         `json:"AdminApiBaseUrl"`
-	GameConfigPublishPolicy             string         `json:"GameConfigPublishPolicy,omitempty"` // Releases 32 and 33 only.
+	GameConfigPublishPolicy             string         `json:"GameConfigPublishPolicy,omitempty"` // TODO(legacy-sdk-32-33): Releases 32 and 33 only.
 	AdminAPIAuthenticationTokenProvider string         `json:"AdminApiAuthenticationTokenProvider"`
 	AdminAPICredentialsPath             string         `json:"AdminApiCredentialsPath"`
-	AdminAPIUseOpenIDConnectIDToken     *bool          `json:"AdminApiUseOpenIdConnectIdToken,omitempty"` // Releases 32 and 33 only.
+	AdminAPIUseOpenIDConnectIDToken     *bool          `json:"AdminApiUseOpenIdConnectIdToken,omitempty"` // TODO(legacy-sdk-32-33): Releases 32 and 33 only.
 	AdminAPIOAuth2Settings              oauth2Settings `json:"AdminApiOAuth2Settings"`
 }
 
@@ -343,6 +354,7 @@ func (format Format) connectionEndpointConfig(env Environment) connectionEndpoin
 	for _, port := range env.ServerPorts[1:] {
 		backups = append(backups, serverGateway{ServerHost: env.ServerHost, ServerPort: port})
 	}
+	// TODO(legacy-sdk-32-33): remove commitIDCheckRule and the connectionEndpoint field it fills.
 	// The editors of Releases 32 and 33 pick these from the environment's type.
 	commitIDCheckRule := ""
 	if format.byName {
@@ -364,6 +376,7 @@ func (format Format) connectionEndpointConfig(env Environment) connectionEndpoin
 }
 
 func (format Format) clientGameConfigBuildAPIConfig(env Environment) gameConfigBuildAPIConfig {
+	// TODO(legacy-sdk-32-33): remove publishPolicy and useIDToken and the fields they fill.
 	publishPolicy := ""
 	var useIDToken *bool
 	if format.byName {

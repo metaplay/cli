@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/pkg/envapi"
 	"github.com/metaplay/cli/pkg/kubeutil"
 	"github.com/metaplay/cli/pkg/portalapi"
@@ -101,7 +102,7 @@ func (o *getEnvironmentInfoOpts) Run(cmd *cobra.Command) error {
 	// Fetch the information from the environment via StackAPI.
 	envInfo, err := targetEnv.GetDetails()
 	if err != nil {
-		return err
+		return clierrors.Wrap(err, "Failed to read environment details")
 	}
 
 	// Get Kubernetes client to fetch database information

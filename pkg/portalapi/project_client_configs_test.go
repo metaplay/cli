@@ -27,8 +27,8 @@ func TestListProjectClientConfigs(t *testing.T) {
 	}
 
 	const body = `{"environments":[
-		{"environmentId":"blue-game-dev","name":"Dev","environmentType":"development","clientConfig":` + completeClientConfig + `},
-		{"environmentId":"blue-game-prod","name":"Prod","environmentType":"production","unavailable":{"kind":"no_role","reason":"You have no role on this environment"}}
+		{"environmentId":"blue-game-dev","stackDomain":"p1.example","name":"Dev","environmentType":"development","clientConfig":` + completeClientConfig + `},
+		{"environmentId":"blue-game-prod","stackDomain":"p1.example","name":"Prod","environmentType":"production","unavailable":{"kind":"no_role","reason":"You have no role on this environment"}}
 	]}`
 	schema := item.Get.Responses.Status(200).Value.Content.Get("application/json").Schema.Value
 	if err := schema.VisitJSON(mustDecode(t, body)); err != nil {
@@ -54,9 +54,9 @@ func TestListProjectClientConfigs(t *testing.T) {
 // An environment that is both configured and unavailable, or neither, is never passed on to be written.
 func TestListProjectClientConfigsRejectsAmbiguousEnvironments(t *testing.T) {
 	for name, environment := range map[string]string{
-		"neither": `{"environmentId":"a-b-c","name":"A","environmentType":"development"}`,
-		"both":    `{"environmentId":"a-b-c","name":"A","environmentType":"development","unavailable":{"kind":"no_role","reason":"x"},"clientConfig":` + completeClientConfig + `}`,
-		"no name": `{"environmentId":"a-b-c","name":"","environmentType":"development","unavailable":{"kind":"no_role","reason":"x"}}`,
+		"neither": `{"environmentId":"a-b-c","stackDomain":"p1.example","name":"A","environmentType":"development"}`,
+		"both":    `{"environmentId":"a-b-c","stackDomain":"p1.example","name":"A","environmentType":"development","unavailable":{"kind":"no_role","reason":"x"},"clientConfig":` + completeClientConfig + `}`,
+		"no name": `{"environmentId":"a-b-c","stackDomain":"p1.example","name":"","environmentType":"development","unavailable":{"kind":"no_role","reason":"x"}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			client := environmentClient(t, func(w http.ResponseWriter, r *http.Request) {

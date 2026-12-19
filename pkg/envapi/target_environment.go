@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	clierrors "github.com/metaplay/cli/internal/errors"
+	"github.com/metaplay/cli/internal/tenantapi"
 	"github.com/metaplay/cli/pkg/auth"
 	"github.com/metaplay/cli/pkg/common"
 	"github.com/metaplay/cli/pkg/metahttp"
@@ -289,28 +289,39 @@ func (target *TargetEnvironment) GetDetails() (*DeploymentSecret, error) {
 	return target.getDetails()
 }
 
-// getDetails is GetDetails, naming the non-2xx statuses the caller handles
-// itself, which are then not logged as failed requests.
-func (target *TargetEnvironment) getDetails(expectedStatuses ...int) (*DeploymentSecret, error) {
-	path := fmt.Sprintf("/v0/deployments/%s", target.HumanID)
-	log.Debug().Msgf("Get environment details from %s%s", target.StackApiClient.BaseURL, path)
-	details, err := metahttp.RequestExpecting[DeploymentSecret](target.StackApiClient, http.MethodGet, path, nil, "", expectedStatuses...)
-	return &details, err
-}
-
 // Get a short-lived kubeconfig with the access credentials embedded in the kubeconfig file.
 func (target *TargetEnvironment) GetKubeConfigWithEmbeddedCredentials() (string, error) {
 	log.Debug().Msg("Fetching kubeconfig with embedded secret")
-	path := fmt.Sprintf("/v0/credentials/%s/k8s", target.HumanID)
-	config, err := metahttp.Post[string](target.StackApiClient.WithRepeatableRetries(), path, nil, "")
-	return config, err
+	return target.kubernetesCredentials(false)
 }
 
 // Get the Kubernetes credentials in the execcredential format
 func (target *TargetEnvironment) GetKubeExecCredential() (*string, error) {
-	path := fmt.Sprintf("/v0/credentials/%s/k8s?type=execcredential", target.HumanID)
-	credentials, err := metahttp.Post[string](target.StackApiClient.WithRepeatableRetries(), path, nil, "")
+	credentials, err := target.kubernetesCredentials(true)
 	return &credentials, err
+}
+
+func (target *TargetEnvironment) kubernetesCredentials(exec bool) (string, error) {
+	v1, err := target.useTenantV1(context.Background(), "tenantKubernetesCredentials")
+	if err != nil {
+		return "", err
+	}
+	if v1 {
+		params := &tenantapi.TenantKubernetesCredentialsParams{}
+		if exec {
+			params.Type = new(tenantapi.Execcredential)
+		}
+		req, err := tenantapi.NewTenantKubernetesCredentialsRequest("/", target.HumanID, params)
+		if err != nil {
+			return "", err
+		}
+		return metahttp.Request[string](target.StackApiClient.WithRepeatableRetries().WithSensitiveResponse(), req.Method, req.URL.RequestURI(), nil, "")
+	}
+	path := fmt.Sprintf("/v0/credentials/%s/k8s", target.HumanID)
+	if exec {
+		path += "?type=execcredential"
+	}
+	return metahttp.Post[string](target.StackApiClient.WithRepeatableRetries().WithSensitiveResponse(), path, nil, "")
 }
 
 // ProxyExecCredentialSkew is how much earlier than its access token an exec
@@ -514,10 +525,30 @@ func kubeconfigCluster(payload string) (string, []byte, error) {
 // Get AWS credentials against the target environment.
 // \todo migrate this into StackAPI -- AWS creds should not be given to the client
 func (target *TargetEnvironment) GetAWSCredentials() (*AWSCredentials, error) {
-	path := fmt.Sprintf("/v0/credentials/%s/aws", target.HumanID)
-	awsCredentials, err := metahttp.Post[AWSCredentials](target.StackApiClient.WithRepeatableRetries(), path, nil, "")
+	v1, err := target.useTenantV1(context.Background(), "tenantAwsCredentials")
 	if err != nil {
 		return nil, err
+	}
+	client := target.StackApiClient.WithRepeatableRetries().WithSensitiveResponse()
+	var awsCredentials AWSCredentials
+	if v1 {
+		req, err := tenantapi.NewTenantAwsCredentialsRequest("/", target.HumanID)
+		if err != nil {
+			return nil, err
+		}
+		creds, err := metahttp.Request[tenantapi.AwsCredentials](client, req.Method, req.URL.RequestURI(), nil, "")
+		if err != nil {
+			return nil, err
+		}
+		if creds.SessionToken == "" || creds.Expiration.IsZero() {
+			return nil, fmt.Errorf("incomplete temporary AWS credentials")
+		}
+		awsCredentials = AWSCredentials{AccessKeyID: creds.AccessKeyID, SecretAccessKey: creds.SecretAccessKey, SessionToken: creds.SessionToken, Expiration: creds.Expiration.Format(time.RFC3339)}
+	} else {
+		awsCredentials, err = metahttp.Post[AWSCredentials](client, fmt.Sprintf("/v0/credentials/%s/aws", target.HumanID), nil, "")
+		if err != nil {
+			return nil, err
+		}
 	}
 	if awsCredentials.AccessKeyID == "" {
 		return nil, fmt.Errorf("AWS credentials missing AccessKeyId")
@@ -528,7 +559,7 @@ func (target *TargetEnvironment) GetAWSCredentials() (*AWSCredentials, error) {
 
 	awsCredentials.Version = 1
 
-	return &awsCredentials, err
+	return &awsCredentials, nil
 }
 
 // newAWSConfig creates an AWS config authenticated against the environment.

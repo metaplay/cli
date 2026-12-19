@@ -78,6 +78,14 @@ func (envConfig *ProjectEnvironmentConfig) GetKubernetesNamespace() string {
 	return envConfig.HumanID
 }
 
+// GetAdminAPIBaseURL returns the base URL of the environment's game server admin API, without
+// a trailing slash.
+func (envConfig *ProjectEnvironmentConfig) GetAdminAPIBaseURL() string {
+	// The hostname follows the infra-modules convention, which saves a privileged StackAPI
+	// /v0/deployments call to look it up.
+	return fmt.Sprintf("https://%s-admin.%s", envConfig.HumanID, envConfig.StackDomain)
+}
+
 // Convert the environment type (from portal) to an environment family (for C#).
 func (envConfig *ProjectEnvironmentConfig) GetEnvironmentFamily() (string, error) {
 	envFamily, found := environmentTypeToFamilyMapping[envConfig.Type]

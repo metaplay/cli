@@ -80,13 +80,13 @@ func init() {
 	cmd.Flags().StringVar(&o.flagName, "name", "", "User-provided snapshot name (max 64 characters)")
 	cmd.Flags().StringVar(&o.flagDescription, "description", "", "Free-form description (max 256 characters)")
 	cmd.Flags().BoolVar(&o.flagNoWait, "no-wait", false, "Return immediately after the request is accepted, do not poll for completion")
-	cmd.Flags().StringVarP(&o.flagFormat, "format", "f", databaseFormatText, "Output format (text or json)")
+	cmd.Flags().StringVarP(&o.flagFormat, "format", "f", formatText, "Output format (text or json)")
 
 	databaseCmd.AddCommand(cmd)
 }
 
 func (o *databaseSnapshotCreateOpts) Prepare(cmd *cobra.Command, args []string) error {
-	if err := validateDatabaseFormat(o.flagFormat); err != nil {
+	if err := validateFormat(o.flagFormat); err != nil {
 		return err
 	}
 	if len(o.flagName) > databaseSnapshotNameMaxLength {
@@ -148,7 +148,7 @@ func (o *databaseSnapshotCreateOpts) Run(cmd *cobra.Command) error {
 		)
 	})
 
-	if o.flagFormat == databaseFormatJSON {
+	if o.flagFormat == formatJSON {
 		return printShardResultsJSON("snapshot create", results)
 	}
 
@@ -195,7 +195,7 @@ func printShardResultsJSON(operationDescription string, results []shardOperation
 		}
 		out[i] = entry
 	}
-	if err := printDatabaseJSON(map[string]any{"results": out}); err != nil {
+	if err := printJSON(map[string]any{"results": out}); err != nil {
 		return err
 	}
 	// Still exit non-zero on any failure, with the same error as in text mode.

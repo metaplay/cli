@@ -24,11 +24,18 @@ func (c *Client) ListProjectClientConfigs(projectID ListProjectClientConfigsProj
 	if result.Environments == nil {
 		return nil, fmt.Errorf("missing environments in Portal response")
 	}
+	seen := make(map[[2]string]bool)
 	for i, env := range result.Environments {
-		// All three strings have minLength 1.
-		if env.EnvironmentId == "" || env.EnvironmentType == "" || env.Name == "" {
+		// All four strings have minLength 1.
+		if env.EnvironmentId == "" || env.StackDomain == "" || env.EnvironmentType == "" || env.Name == "" {
 			return nil, fmt.Errorf("missing or empty required field in environments[%d]", i)
 		}
+		// The same human ID can exist on two stacks, so the two together identify an environment.
+		key := [2]string{env.EnvironmentId, StackDomainKey(env.StackDomain)}
+		if seen[key] {
+			return nil, fmt.Errorf("duplicate environment %q on stack %q in Portal response", env.EnvironmentId, env.StackDomain)
+		}
+		seen[key] = true
 		// Exactly one of the two is present, so an environment is never both configured and unavailable.
 		if (env.ClientConfig == nil) == (env.Unavailable == nil) {
 			return nil, fmt.Errorf("environments[%d] must have either a client config or an unavailable reason", i)

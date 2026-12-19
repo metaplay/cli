@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/parser"
 	"github.com/metaplay/cli/internal/tui"
+	"github.com/metaplay/cli/pkg/filesetwriter"
 	"github.com/metaplay/cli/pkg/metaproj"
 	"github.com/metaplay/cli/pkg/portalapi"
 	"github.com/metaplay/cli/pkg/styles"
@@ -25,6 +27,7 @@ import (
 // in the YAML file: the 'environments' section in the 'metaplay-project.yaml', and the game client's
 // environment configs.
 type updateProjectEnvironmentsOpts struct {
+	flagDryRun bool
 }
 
 func init() {
@@ -35,6 +38,7 @@ func init() {
 		Aliases: []string{"project-envs"},
 		Short:   "Update the project's environments in the metaplay-project.yaml and the game client",
 		Run:     runCommand(&o),
+		// TODO(legacy-sdk-32-33): the help text below describes Releases 32 and 33. Reword it for Release 34 and later.
 		Long: renderLong(&o, `
 			Update the project's environments from the Metaplay Portal. Run this after adding or changing an
 			environment, and commit the files it changes.
@@ -65,8 +69,13 @@ func init() {
 		Example: renderExample(`
 			# Update the project environments from the portal.
 			metaplay update project-environments
+
+			# Show what would change without writing anything.
+			metaplay update project-environments --dry-run
 		`),
 	}
+
+	cmd.Flags().BoolVar(&o.flagDryRun, "dry-run", false, "Show what would change without writing any file")
 
 	updateCmd.AddCommand(cmd)
 }
@@ -98,11 +107,63 @@ func (o *updateProjectEnvironmentsOpts) Run(cmd *cobra.Command) error {
 	log.Info().Msg(styles.RenderTitle("Update Environments from Portal"))
 	log.Info().Msg("")
 
+	// Both files are computed before either is written, so a failure leaves both as they were.
 	portalClient := portalapi.NewClient(tokenSet)
-	if err := o.syncProjectEnvironments(project, portalClient); err != nil {
+	projectEnvironments, err := portalClient.FetchProjectEnvironments(project.Config.ProjectHumanID)
+	if err != nil {
+		return fmt.Errorf("failed to fetch project environments from the portal: %w", err)
+	}
+	log.Debug().Msgf("Found following environments for project: %+v", projectEnvironments)
+	log.Info().Msgf("%s:", styles.RenderTechnical(metaproj.ConfigFileName))
+	projectFile, err := o.mergeProjectConfigEnvironments(project, projectEnvironments)
+	if err != nil {
 		return err
 	}
-	return updateEnvironmentConfigs(cmd.Context(), project, portalClient)
+	planned, err := planEnvironmentConfigs(project, portalClient)
+	if err != nil {
+		return err
+	}
+	if projectFile != nil {
+		planned = append([]plannedFile{*projectFile}, planned...)
+	}
+	return o.writePlannedFiles(cmd.Context(), planned)
+}
+
+// writePlannedFiles writes the files that change, or with --dry-run only says which ones would.
+func (o *updateProjectEnvironmentsOpts) writePlannedFiles(ctx context.Context, planned []plannedFile) error {
+	plan := filesetwriter.NewPlan(tui.IsInteractiveMode())
+	log.Info().Msg("")
+	toWrite := 0
+	writesEnvironmentConfigs := false
+	for _, file := range planned {
+		path := styles.RenderTechnical(file.path)
+		switch {
+		case !file.changed():
+			log.Info().Msgf("%s is up to date.", path)
+		case o.flagDryRun:
+			log.Info().Msgf("Dry run: %s would be updated.", path)
+		default:
+			plan.AddUpdate(file.path, file.updated, 0o644, "update environments")
+			toWrite++
+			writesEnvironmentConfigs = writesEnvironmentConfigs || filepath.Base(file.path) != metaproj.ConfigFileName
+		}
+	}
+	if toWrite == 0 {
+		return nil
+	}
+	if err := plan.Scan(); err != nil {
+		return err
+	}
+	if err := plan.WaitForWritable(ctx, false); err != nil {
+		return err
+	}
+	if err := plan.Execute(); err != nil {
+		return err
+	}
+	if writesEnvironmentConfigs {
+		log.Info().Msg(styles.RenderMuted("If the Environment Configs window is open in the Unity editor, click 'Refresh Editor From File'."))
+	}
+	return nil
 }
 
 func (o *updateProjectEnvironmentsOpts) syncProjectEnvironments(project *metaproj.MetaplayProject, portalClient *portalapi.Client) error {
@@ -124,37 +185,53 @@ func (o *updateProjectEnvironmentsOpts) syncProjectEnvironments(project *metapro
 }
 
 // Update the metaplay-project.yaml to be up-to-date with newEnvironments.
+func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project *metaproj.MetaplayProject, newPortalEnvironments []portalapi.EnvironmentInfo) error {
+	file, err := o.mergeProjectConfigEnvironments(project, newPortalEnvironments)
+	if err != nil || file == nil {
+		return err
+	}
+	if err := os.WriteFile(file.path, file.updated, 0644); err != nil {
+		return fmt.Errorf("failed to write updated config: %w", err)
+	}
+
+	log.Info().Msg("")
+	log.Info().Msgf("%s Updated environments in %s", styles.RenderSuccess("✓"), styles.RenderTechnical("metaplay-project.yaml"))
+	return nil
+}
+
+// Compute the metaplay-project.yaml that is up-to-date with newEnvironments, without writing it.
 // Use goccy/go-yaml for minimally editing the file, i.e., to retain ordering, comments,
 // and whitespace in the untouched parts of the file.
-func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project *metaproj.MetaplayProject, newPortalEnvironments []portalapi.EnvironmentInfo) error {
+// Returns nil when there are no visible environments, so the file is left alone.
+func (o *updateProjectEnvironmentsOpts) mergeProjectConfigEnvironments(project *metaproj.MetaplayProject, newPortalEnvironments []portalapi.EnvironmentInfo) (*plannedFile, error) {
 	// The Portal only returns visible environments. Absence says nothing
 	// about whether a local entry is still in use.
 	if len(newPortalEnvironments) == 0 {
 		log.Info().Msg("No visible environments. Project config left unchanged.")
-		return nil
+		return nil, nil
 	}
 	// Load the existing YAML file
 	projectConfigFilePath := filepath.Join(project.RelativeDir, metaproj.ConfigFileName)
 	configFileBytes, err := os.ReadFile(projectConfigFilePath)
 	if err != nil {
-		return fmt.Errorf("failed to read project config file: %w", err)
+		return nil, fmt.Errorf("failed to read project config file: %w", err)
 	}
 
 	root, err := parser.ParseBytes(configFileBytes, parser.ParseComments)
 	if err != nil {
-		return fmt.Errorf("parse project config: %w", err)
+		return nil, fmt.Errorf("parse project config: %w", err)
 	}
 
 	// Find the 'environments' node -- should be an array but can also be null
 	envsPath, err := yaml.PathString("$.environments")
 	if err != nil {
-		return fmt.Errorf("failed to create environments path: %w", err)
+		return nil, fmt.Errorf("failed to create environments path: %w", err)
 	}
 
 	// Get the environments node
 	envsNode, err := envsPath.FilterFile(root)
 	if err != nil {
-		return fmt.Errorf("failed to find 'environments' in metaplay-project.yaml: %w", err)
+		return nil, fmt.Errorf("failed to find 'environments' in metaplay-project.yaml: %w", err)
 	}
 
 	// Handle the case where environments exists but is null/empty (e.g., "environments:" with no value).
@@ -162,19 +239,19 @@ func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project 
 	if _, isNull := envsNode.(*ast.NullNode); isNull {
 		// Replace the null node with an empty sequence
 		if err := envsPath.ReplaceWithReader(root, strings.NewReader("[]")); err != nil {
-			return fmt.Errorf("failed to replace null 'environments' with empty sequence: %w", err)
+			return nil, fmt.Errorf("failed to replace null 'environments' with empty sequence: %w", err)
 		}
 		// Re-fetch the environments node after replacement
 		envsNode, err = envsPath.FilterFile(root)
 		if err != nil {
-			return fmt.Errorf("failed to find node 'environments' after replacement: %w", err)
+			return nil, fmt.Errorf("failed to find node 'environments' after replacement: %w", err)
 		}
 	}
 
 	// Cast to sequence node (now guaranteed to be valid after null handling above)
 	envsSeqNode, ok := envsNode.(*ast.SequenceNode)
 	if !ok {
-		return fmt.Errorf("the 'environments' node in metaplay-project.yaml is not a valid sequence")
+		return nil, fmt.Errorf("the 'environments' node in metaplay-project.yaml is not a valid sequence")
 	}
 
 	// Ensure block-style output (not flow-style like []) when there are environments to add.
@@ -194,18 +271,18 @@ func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project 
 	for i, node := range envsSeqNode.Values {
 		mapping, ok := node.(*ast.MappingNode)
 		if !ok {
-			return fmt.Errorf("invalid environment at index %d", i)
+			return nil, fmt.Errorf("invalid environment at index %d", i)
 		}
 		var env metaproj.ProjectEnvironmentConfig
 		if err := yaml.NodeToValue(mapping, &env); err != nil {
-			return fmt.Errorf("read environment at index %d: %w", i, err)
+			return nil, fmt.Errorf("read environment at index %d: %w", i, err)
 		}
 		k := key{env.HumanID, portalapi.StackDomainKey(env.StackDomain)}
 		if env.HumanID == "" || env.StackDomain == "" {
-			return fmt.Errorf("environment at index %d requires humanId and stackDomain", i)
+			return nil, fmt.Errorf("environment at index %d requires humanId and stackDomain", i)
 		}
 		if local[k] != nil {
-			return fmt.Errorf("multiple local environments match %q on stack %q", env.HumanID, env.StackDomain)
+			return nil, fmt.Errorf("multiple local environments match %q on stack %q", env.HumanID, env.StackDomain)
 		}
 		local[k] = mapping
 	}
@@ -223,13 +300,13 @@ func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project 
 		// Convert environment info to YAML.
 		envYAML, err := yaml.Marshal(newEnvConfig)
 		if err != nil {
-			return fmt.Errorf("failed to marshal environment info to YAML: %w", err)
+			return nil, fmt.Errorf("failed to marshal environment info to YAML: %w", err)
 		}
 
 		// Parse environment YAML to AST.
 		envAST, err := parser.ParseBytes(envYAML, parser.ParseComments)
 		if err != nil {
-			return fmt.Errorf("failed to parse environment info to AST: %w", err)
+			return nil, fmt.Errorf("failed to parse environment info to AST: %w", err)
 		}
 
 		fresh := envAST.Docs[0].Body.(*ast.MappingNode)
@@ -252,7 +329,7 @@ func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project 
 				existing.Values = append(existing.Values, field)
 			} else if old.Value.GetToken().Value != field.Value.GetToken().Value {
 				if err := field.Value.SetComment(old.Value.GetComment()); err != nil {
-					return err
+					return nil, err
 				}
 				old.Value = field.Value
 			}
@@ -263,14 +340,7 @@ func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project 
 	// Write the updated YAML back to the file
 	updated := []byte(root.String())
 	if err := metaproj.ValidateEnvironmentUpdate(updated); err != nil {
-		return fmt.Errorf("invalid environment update, project file left unchanged: %w", err)
+		return nil, fmt.Errorf("invalid environment update, project file left unchanged: %w", err)
 	}
-	if err := os.WriteFile(projectConfigFilePath, updated, 0644); err != nil {
-		return fmt.Errorf("failed to write updated config: %w", err)
-	}
-
-	log.Info().Msg("")
-	log.Info().Msgf("%s Updated environments in %s", styles.RenderSuccess("✓"), styles.RenderTechnical("metaplay-project.yaml"))
-
-	return nil
+	return &plannedFile{projectConfigFilePath, configFileBytes, updated}, nil
 }

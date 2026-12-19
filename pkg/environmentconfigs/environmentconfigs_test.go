@@ -387,6 +387,7 @@ func TestWritesWhatEachSDKReleaseWrites(t *testing.T) {
 		environments []Environment
 		want         string
 	}{
+		// TODO(legacy-sdk-32-33): remove this case and testdata/release33-*.json.
 		// Release 33 finds the entry by the environment's name and keeps its own Id, description and
 		// DoNotBuildForDevices. Its editor writes null for PublicWebApiUrl, where the command writes the URL.
 		{"release 33", 33, testdata(t, "release33-before.json"), []Environment{development, production}, "release33-after.json"},
@@ -418,6 +419,7 @@ func TestWritesWhatEachSDKReleaseWrites(t *testing.T) {
 	}
 }
 
+// TODO(legacy-sdk-32-33): remove this test.
 func TestRelease32LeavesTheDisplayNameAlone(t *testing.T) {
 	out, _, err := Apply(testdata(t, "release33-before.json"), []Environment{environment("tough-falcons")}, formatFor(t, 32))
 	if err != nil {
@@ -428,6 +430,7 @@ func TestRelease32LeavesTheDisplayNameAlone(t *testing.T) {
 	}
 }
 
+// TODO(legacy-sdk-32-33): this becomes Release 34.
 func TestNoFormatBeforeRelease32(t *testing.T) {
 	if _, ok := FormatForSDK(31); ok {
 		t.Fatal("expected no format for release 31")

@@ -904,7 +904,7 @@ features:
   # Configure LiveOps Dashboard.
   dashboard:
     useCustom: false
-    rootDir: 
+    rootDir: null
 
 # Project environments.
 environments:

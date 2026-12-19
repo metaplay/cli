@@ -40,11 +40,11 @@ const completeClientConfig = `{
 // what it held, and no entry is removed.
 func TestEnvironmentsFromPortal_SetsAsideIncompleteEnvironments(t *testing.T) {
 	response := portalEnvironments(t, `{"environments": [
-		{"environmentId": "lovely-wombats", "name": "Dev", "environmentType": "development", "clientConfig": `+completeClientConfig+`},
-		{"environmentId": "no-role", "name": "Prod", "environmentType": "production", "unavailable": {"kind": "no_role", "reason": "You have no role on this environment"}},
-		{"environmentId": "no-secret", "name": "Stage", "environmentType": "staging", "clientConfig": `+
+		{"environmentId": "lovely-wombats", "stackDomain": "p1.example", "name": "Dev", "environmentType": "development", "clientConfig": `+completeClientConfig+`},
+		{"environmentId": "no-role", "stackDomain": "p1.example", "name": "Prod", "environmentType": "production", "unavailable": {"kind": "no_role", "reason": "You have no role on this environment"}},
+		{"environmentId": "no-secret", "stackDomain": "p1.example", "name": "Stage", "environmentType": "staging", "clientConfig": `+
 		strings.Replace(completeClientConfig, `"clientSecret": "secret"`, `"clientSecret": ""`, 1)+`},
-		{"environmentId": "no-ports", "name": "Test", "environmentType": "development", "clientConfig": `+
+		{"environmentId": "no-ports", "stackDomain": "p1.example", "name": "Test", "environmentType": "development", "clientConfig": `+
 		strings.Replace(completeClientConfig, `"serverPorts": [9339]`, `"serverPorts": []`, 1)+`}
 	]}`)
 
@@ -72,41 +72,67 @@ func TestWriteEnvironmentConfigs_LeavesUnreadableEntriesAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	response := portalEnvironments(t, `{"environments": [
-		{"environmentId": "no-role", "name": "Prod", "environmentType": "production", "unavailable": {"kind": "no_role", "reason": "You have no role on this environment"}}
+		{"environmentId": "no-role", "stackDomain": "p1.example", "name": "Prod", "environmentType": "production", "unavailable": {"kind": "no_role", "reason": "You have no role on this environment"}}
 	]}`)
 
-	if err := (&updateEnvironmentConfigsOpts{}).updateFiles(context.Background(), []environmentConfigsFile{{path, []byte(original)}}, response, currentFormat); err != nil {
+	planned, err := planEnvironmentConfigFiles([]environmentConfigsFile{{path, []byte(original)}}, response, currentFormat)
+	if err != nil {
 		t.Fatal(err)
 	}
-	written, _ := os.ReadFile(path)
-	if string(written) != original {
-		t.Fatalf("file changed:\n%s", written)
+	if len(planned) != 1 || planned[0].changed() {
+		t.Fatalf("file would change:\n%s", planned[0].updated)
 	}
 }
 
-func TestWriteEnvironmentConfigs_DryRunWritesNothing(t *testing.T) {
-	original := "[]"
-	path := filepath.Join(t.TempDir(), "EnvironmentConfigs.json")
-	if err := os.WriteFile(path, []byte(original), 0o644); err != nil {
-		t.Fatal(err)
-	}
+// One environment ID on two stacks cannot be told apart in the file, where the ID is the entry's key.
+func TestEnvironmentsFromPortal_SetsAsideAnIDOnTwoStacks(t *testing.T) {
 	response := portalEnvironments(t, `{"environments": [
-		{"environmentId": "lovely-wombats", "name": "Dev", "environmentType": "development", "clientConfig": `+completeClientConfig+`}
+		{"environmentId": "lovely-wombats", "stackDomain": "p1.example", "name": "Dev", "environmentType": "development", "clientConfig": `+completeClientConfig+`},
+		{"environmentId": "lovely-wombats", "stackDomain": "p2.example", "name": "Dev", "environmentType": "development", "clientConfig": `+completeClientConfig+`},
+		{"environmentId": "tough-falcons", "stackDomain": "p1.example", "name": "Prod", "environmentType": "production", "clientConfig": `+completeClientConfig+`}
 	]}`)
 
-	if err := (&updateEnvironmentConfigsOpts{flagDryRun: true}).updateFiles(context.Background(), []environmentConfigsFile{{path, []byte(original)}}, response, currentFormat); err != nil {
-		t.Fatal(err)
+	environments, unavailable := environmentsFromPortal(response)
+
+	if len(environments) != 1 || environments[0].HumanID != "tough-falcons" {
+		t.Fatalf("environments = %+v", environments)
 	}
-	if written, _ := os.ReadFile(path); string(written) != original {
-		t.Fatalf("dry run wrote the file:\n%s", written)
+	if len(unavailable) != 2 || !strings.Contains(unavailable[0].reason, "p1.example") || !strings.Contains(unavailable[1].reason, "p2.example") {
+		t.Fatalf("unavailable = %+v", unavailable)
+	}
+}
+
+// Nothing is written until every file is computed, and a dry run writes nothing at all.
+func TestWritePlannedFiles(t *testing.T) {
+	dir := t.TempDir()
+	changed, same := filepath.Join(dir, "changed.json"), filepath.Join(dir, "same.json")
+	for _, path := range []string{changed, same} {
+		if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	planned := []plannedFile{{changed, []byte("old"), []byte("new")}, {same, []byte("old"), []byte("old")}}
+	read := func(path string) string {
+		t.Helper()
+		contents, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(contents)
 	}
 
-	if err := (&updateEnvironmentConfigsOpts{}).updateFiles(context.Background(), []environmentConfigsFile{{path, []byte(original)}}, response, currentFormat); err != nil {
+	if err := (&updateProjectEnvironmentsOpts{flagDryRun: true}).writePlannedFiles(context.Background(), planned); err != nil {
 		t.Fatal(err)
 	}
-	written, _ := os.ReadFile(path)
-	if !strings.Contains(string(written), `"Id": "lovely-wombats"`) {
-		t.Fatalf("entry not added:\n%s", written)
+	if read(changed) != "old" {
+		t.Fatal("dry run wrote a file")
+	}
+
+	if err := (&updateProjectEnvironmentsOpts{}).writePlannedFiles(context.Background(), planned); err != nil {
+		t.Fatal(err)
+	}
+	if read(changed) != "new" || read(same) != "old" {
+		t.Fatalf("changed = %q, same = %q", read(changed), read(same))
 	}
 }
 

@@ -85,13 +85,13 @@ func init() {
 	cmd.Flags().BoolVar(&o.flagForce, "force", false, "Proceed even if a game server is currently deployed in the environment (DANGEROUS)")
 	cmd.Flags().BoolVar(&o.flagYes, "yes", false, "Skip the confirmation prompt (required in non-interactive mode)")
 	cmd.Flags().BoolVar(&o.flagConfirmProduction, "confirm-production", false, "Required when rolling back a production environment")
-	cmd.Flags().StringVarP(&o.flagFormat, "format", "f", databaseFormatText, "Output format (text or json)")
+	cmd.Flags().StringVarP(&o.flagFormat, "format", "f", formatText, "Output format (text or json)")
 
 	databaseCmd.AddCommand(cmd)
 }
 
 func (o *databaseRollbackOpts) Prepare(cmd *cobra.Command, args []string) error {
-	if err := validateDatabaseFormat(o.flagFormat); err != nil {
+	if err := validateFormat(o.flagFormat); err != nil {
 		return err
 	}
 	if !tui.IsInteractiveMode() {
@@ -160,7 +160,7 @@ func (o *databaseRollbackOpts) Run(cmd *cobra.Command) error {
 	log.Info().Msgf("Rolling back '%s' on shard(s) %s to %s",
 		styles.RenderTechnical(envConfig.Name),
 		styles.RenderTechnical(formatShardList(shardIndices)),
-		styles.RenderTechnical(formatDatabaseTime(targetTime)))
+		styles.RenderTechnical(formatTime(targetTime)))
 	log.Info().Msg("")
 
 	multiShard := len(shardIndices) > 1
@@ -181,7 +181,7 @@ func (o *databaseRollbackOpts) Run(cmd *cobra.Command) error {
 		)
 	})
 
-	if o.flagFormat == databaseFormatJSON {
+	if o.flagFormat == formatJSON {
 		return printShardResultsJSON("rollback", results)
 	}
 
@@ -259,7 +259,7 @@ func (o *databaseRollbackOpts) confirmInteractively(
 			"All database changes after the target time will be lost.",
 		envName,
 		formatShardList(shardIndices),
-		formatDatabaseTime(targetTime),
+		formatTime(targetTime),
 	)
 	ok, err := tui.DoConfirmDialogDefaultNo(ctx, "Roll back database", body, "Continue?")
 	if err != nil {
@@ -290,8 +290,8 @@ func printRollbackWindowHint(caps *envapi.DatabaseCapabilitiesResponse, shardInd
 		}
 		log.Info().Msgf("  shard %d: %s → %s",
 			s.ShardIndex,
-			styles.RenderTechnical(formatDatabaseTime(s.RollbackWindow.EarliestTime)),
-			styles.RenderTechnical(formatDatabaseTime(s.RollbackWindow.LatestTime)))
+			styles.RenderTechnical(formatTime(s.RollbackWindow.EarliestTime)),
+			styles.RenderTechnical(formatTime(s.RollbackWindow.LatestTime)))
 	}
 	log.Info().Msg("")
 }
@@ -311,10 +311,10 @@ func warnIfOutsideRollbackWindow(caps *envapi.DatabaseCapabilitiesResponse, shar
 		if targetTime.Before(s.RollbackWindow.EarliestTime) || targetTime.After(s.RollbackWindow.LatestTime) {
 			log.Warn().Msgf("%s target time %s is outside the rollback window of shard %d (%s → %s)",
 				styles.RenderWarning("⚠"),
-				formatDatabaseTime(targetTime),
+				formatTime(targetTime),
 				s.ShardIndex,
-				formatDatabaseTime(s.RollbackWindow.EarliestTime),
-				formatDatabaseTime(s.RollbackWindow.LatestTime))
+				formatTime(s.RollbackWindow.EarliestTime),
+				formatTime(s.RollbackWindow.LatestTime))
 		}
 	}
 }
