@@ -387,7 +387,7 @@ func TestWritesWhatEachSDKReleaseWrites(t *testing.T) {
 		environments []Environment
 		want         string
 	}{
-		// TODO(legacy-sdk-32-33): remove this case and testdata/release33-*.json.
+		// \todo legacy-sdk-32-33: remove this case and testdata/release33-*.json.
 		// Release 33 finds the entry by the environment's name and keeps its own Id, description and
 		// DoNotBuildForDevices. Its editor writes null for PublicWebApiUrl, where the command writes the URL.
 		{"release 33", 33, testdata(t, "release33-before.json"), []Environment{development, production}, "release33-after.json"},
@@ -419,7 +419,7 @@ func TestWritesWhatEachSDKReleaseWrites(t *testing.T) {
 	}
 }
 
-// TODO(legacy-sdk-32-33): remove this test.
+// \todo legacy-sdk-32-33: remove this test.
 func TestRelease32LeavesTheDisplayNameAlone(t *testing.T) {
 	out, _, err := Apply(testdata(t, "release33-before.json"), []Environment{environment("tough-falcons")}, formatFor(t, 32))
 	if err != nil {
@@ -430,9 +430,42 @@ func TestRelease32LeavesTheDisplayNameAlone(t *testing.T) {
 	}
 }
 
-// TODO(legacy-sdk-32-33): this becomes Release 34.
+// \todo legacy-sdk-32-33: this becomes Release 34.
 func TestNoFormatBeforeRelease32(t *testing.T) {
 	if _, ok := FormatForSDK(31); ok {
 		t.Fatal("expected no format for release 31")
+	}
+}
+
+func TestTwoEntriesWithTheHumanIDAreAConflict(t *testing.T) {
+	file := `[
+  {"Version": 2, "Id": "tough-falcons", "DisplayName": "First"},
+  {"Version": 2, "Id": "tough-falcons", "DisplayName": "Second"}
+]`
+	out, changes, err := Apply([]byte(file), []Environment{environment("tough-falcons")}, current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 1 || changes[0].Outcome != Conflict || changes[0].PreviousID != "tough-falcons" || changes[0].ConflictingID != "tough-falcons" {
+		t.Fatalf("unexpected changes %+v", changes)
+	}
+	if string(out) != file {
+		t.Fatal("a conflict must not change the file")
+	}
+}
+
+// \todo legacy-sdk-32-33: remove this test.
+func TestRelease33LeavesEnvironmentsThatShareANameAlone(t *testing.T) {
+	first, second, third := environment("tough-falcons"), environment("brave-otters"), environment("calm-herons")
+	second.DisplayName = first.DisplayName
+	out, changes, err := Apply([]byte("[]"), []Environment{first, second, third}, formatFor(t, 33))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changes[0].Outcome != SharedName || changes[1].Outcome != SharedName || changes[2].Outcome != Added {
+		t.Fatalf("unexpected changes %+v", changes)
+	}
+	if entries := decode(t, out); len(entries) != 1 || entries[0]["Id"] != third.DisplayName {
+		t.Fatalf("entries = %v", entries)
 	}
 }

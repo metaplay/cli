@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/parser"
+	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/internal/tui"
 	"github.com/metaplay/cli/pkg/filesetwriter"
 	"github.com/metaplay/cli/pkg/metaproj"
@@ -38,7 +40,7 @@ func init() {
 		Aliases: []string{"project-envs"},
 		Short:   "Update the project's environments in the metaplay-project.yaml and the game client",
 		Run:     runCommand(&o),
-		// TODO(legacy-sdk-32-33): the help text below describes Releases 32 and 33. Reword it for Release 34 and later.
+		// \todo legacy-sdk-32-33: the help text below describes Releases 32 and 33. Reword it for Release 34 and later.
 		Long: renderLong(&o, `
 			Update the project's environments from the Metaplay Portal. Run this after adding or changing an
 			environment, and commit the files it changes.
@@ -121,7 +123,7 @@ func (o *updateProjectEnvironmentsOpts) Run(cmd *cobra.Command) error {
 func (o *updateProjectEnvironmentsOpts) planFiles(project *metaproj.MetaplayProject, portalClient *portalapi.Client) ([]plannedFile, error) {
 	projectEnvironments, err := portalClient.FetchProjectEnvironments(project.Config.ProjectHumanID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch project environments from the portal: %w", err)
+		return nil, clierrors.Wrap(err, "Failed to fetch the project's environments from the Metaplay Portal")
 	}
 	log.Debug().Msgf("Found following environments for project: %+v", projectEnvironments)
 	log.Info().Msgf("%s:", styles.RenderTechnical(metaproj.ConfigFileName))
@@ -158,16 +160,21 @@ func (o *updateProjectEnvironmentsOpts) writePlannedFiles(ctx context.Context, p
 		return err
 	}
 	log.Info().Msg("")
+	afterWrite := make(map[string]string)
+	for _, file := range planned {
+		afterWrite[file.path] = file.afterWrite
+	}
 	var notes []string
-	for i, result := range plan.Results() {
-		path := styles.RenderTechnical(result.WritePath)
+	for _, result := range plan.Results() {
+		path := styles.RenderTechnical(result.File.Path)
+		note := afterWrite[result.File.Path]
 		switch {
 		case result.Action == filesetwriter.ActionUnchanged:
 			log.Info().Msgf("%s is up to date.", path)
 		case o.flagDryRun:
 			log.Info().Msgf("Dry run: %s would be updated.", path)
-		case planned[i].afterWrite != "":
-			notes = append(notes, planned[i].afterWrite)
+		case note != "" && !slices.Contains(notes, note):
+			notes = append(notes, note)
 		}
 	}
 	if o.flagDryRun || plan.FilesToWrite() == 0 {

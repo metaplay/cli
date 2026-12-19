@@ -161,6 +161,25 @@ func writeTestFile(t *testing.T, path string, contents string) {
 	}
 }
 
+// readEnvironmentConfigFiles reads the environment configs of every client project the command would update.
+func readEnvironmentConfigFiles(project *metaproj.MetaplayProject) ([]environmentConfigsFile, error) {
+	clientProjects, err := findClientProjectsWithEnvironmentConfigs(project)
+	if err != nil {
+		return nil, err
+	}
+	var files []environmentConfigsFile
+	for _, dir := range clientProjects {
+		file, err := readUnityEnvironmentConfigs(dir)
+		if err != nil {
+			return nil, err
+		}
+		if file != nil {
+			files = append(files, *file)
+		}
+	}
+	return files, nil
+}
+
 func TestReadEnvironmentConfigFiles(t *testing.T) {
 	root := t.TempDir()
 	project := &metaproj.MetaplayProject{RelativeDir: root, Config: metaproj.ProjectConfig{SdkRootDir: "MetaplaySDK"}}
@@ -211,5 +230,23 @@ func TestReadEnvironmentConfigFiles(t *testing.T) {
 	writeTestFile(t, filepath.Join(root, "Other", environmentconfigs.UnityLegacyFilePath), "[]")
 	if _, err := readEnvironmentConfigFiles(project); err == nil {
 		t.Fatal("expected an error for environment configs in the old location")
+	}
+}
+
+// A project whose SDK is too old for the command, or whose SDK version cannot be read, has its environment
+// configs left alone without their contents being read, so the rest of the command still runs.
+func TestPlanEnvironmentConfigs_LeavesFilesAloneWithoutASupportedSDK(t *testing.T) {
+	for _, sdkVersion := range []string{"31.0.0", ""} {
+		root := t.TempDir()
+		project := &metaproj.MetaplayProject{RelativeDir: root, Config: metaproj.ProjectConfig{SdkRootDir: "MetaplaySDK"}}
+		makeUnityProject(t, filepath.Join(root, "Game"), true)
+		writeTestFile(t, filepath.Join(root, "Game", environmentconfigs.UnityFilePath), "not json")
+		if sdkVersion != "" {
+			writeTestFile(t, filepath.Join(root, "MetaplaySDK", "version.yaml"), "sdkVersion: "+sdkVersion+"\n")
+		}
+		planned, err := planEnvironmentConfigs(project, nil)
+		if err != nil || len(planned) != 0 {
+			t.Fatalf("SDK %q: planned = %v, error = %v", sdkVersion, planned, err)
+		}
 	}
 }

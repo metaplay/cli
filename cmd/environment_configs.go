@@ -23,23 +23,36 @@ import (
 // with only a web client, or with an SDK older than the file format this knows, gets no plan and one line saying why.
 func planEnvironmentConfigs(project *metaproj.MetaplayProject, portalClient *portalapi.Client) ([]plannedFile, error) {
 	log.Info().Msg("")
-	files, err := readEnvironmentConfigFiles(project)
+	clientProjects, err := findClientProjectsWithEnvironmentConfigs(project)
 	if err != nil {
 		return nil, err
 	}
-	if len(files) == 0 {
+	if len(clientProjects) == 0 {
 		log.Info().Msg(styles.RenderMuted("No game client with an EnvironmentConfigs.json found, so there are no environment configs to update."))
 		return nil, nil
 	}
+	// The SDK release decides the file's format. Without a supported one the files are left alone, before
+	// anything in them is read.
 	sdkMetadata, err := project.SdkMetadata()
 	if err != nil {
-		return nil, err
+		log.Warn().Msgf("EnvironmentConfigs.json was not updated: the project's Metaplay SDK version could not be read (%v).", err)
+		return nil, nil
 	}
 	format, ok := environmentconfigs.FormatForSDK(sdkMetadata.SdkVersion.Segments()[0])
 	if !ok {
 		log.Warn().Msgf("EnvironmentConfigs.json was not updated: it needs Metaplay SDK Release %d or later, and this project uses %s.",
 			environmentconfigs.MinSDKRelease, sdkMetadata.SdkVersion)
 		return nil, nil
+	}
+	var files []environmentConfigsFile
+	for _, dir := range clientProjects {
+		file, err := readUnityEnvironmentConfigs(dir)
+		if err != nil {
+			return nil, err
+		}
+		if file != nil {
+			files = append(files, *file)
+		}
 	}
 
 	response, err := portalClient.ListProjectClientConfigs(project.Config.ProjectHumanID)
@@ -50,7 +63,7 @@ func planEnvironmentConfigs(project *metaproj.MetaplayProject, portalClient *por
 }
 
 // planEnvironmentConfigFiles applies the Portal's configs to each file's contents and says what changes in each.
-// An environment the Portal reports no complete config for is reported once and applied to no file, so its
+// An environment the Portal reports no complete config for is reported under each file and applied to none, so its
 // entries keep whatever they held before.
 func planEnvironmentConfigFiles(files []environmentConfigsFile, response *portalapi.ListProjectClientConfigsResponse, format environmentconfigs.Format) ([]plannedFile, error) {
 	environments, unavailable := environmentsFromPortal(response)
@@ -87,30 +100,29 @@ type environmentConfigsFile struct {
 	contents []byte
 }
 
-// readEnvironmentConfigFiles reads the environment configs of each of the game's client projects, found from the
-// project directory: the one that holds metaplay-project.yaml. Where a client project keeps the file depends on
-// its game engine, and Unity is the one engine with environment configs so far. Projects in the SDK directory, and
-// in a directory with a metaplay-project.yaml of its own, are not this game's, so they are skipped. A game with
-// no such file gives an empty list.
-func readEnvironmentConfigFiles(project *metaproj.MetaplayProject) ([]environmentConfigsFile, error) {
+// findClientProjectsWithEnvironmentConfigs finds the game's client projects that have environment configs, from
+// the project directory: the one that holds metaplay-project.yaml. Where a client project keeps the file depends
+// on its game engine, and Unity is the one engine with environment configs so far. Projects in the SDK directory,
+// and in a directory with a metaplay-project.yaml of its own, are not this game's, so they are skipped.
+func findClientProjectsWithEnvironmentConfigs(project *metaproj.MetaplayProject) ([]string, error) {
 	unityProjects, err := findUnityProjectPaths(project.RelativeDir, 0, project.GetSdkRootDir())
 	if err != nil {
 		return nil, clierrors.Wrapf(err, "Failed to look for the game's client projects in %s", project.RelativeDir)
 	}
-	var files []environmentConfigsFile
+	var found []string
 	for _, relPath := range unityProjects {
 		if inNestedMetaplayProject(project.RelativeDir, relPath) {
 			continue
 		}
-		file, err := readUnityEnvironmentConfigs(filepath.Join(project.RelativeDir, relPath))
-		if err != nil {
-			return nil, err
-		}
-		if file != nil {
-			files = append(files, *file)
+		dir := filepath.Join(project.RelativeDir, relPath)
+		for _, file := range []string{environmentconfigs.UnityFilePath, environmentconfigs.UnityLegacyFilePath} {
+			if _, err := os.Stat(filepath.Join(dir, file)); err == nil {
+				found = append(found, dir)
+				break
+			}
 		}
 	}
-	return files, nil
+	return found, nil
 }
 
 // inNestedMetaplayProject reports whether a directory below the project directory belongs to another Metaplay
@@ -158,7 +170,15 @@ func logEnvironmentConfigChange(change environmentconfigs.Change) {
 		log.Info().Msgf("  %s %s: updated, and renamed from %s", styles.RenderSuccess("*"), id, styles.RenderTechnical(change.PreviousID))
 	case environmentconfigs.Unchanged:
 		log.Info().Msgf("  %s %s: up to date", styles.RenderMuted("="), id)
+	case environmentconfigs.SharedName:
+		log.Warn().Msgf("  %s %s: not updated, because another environment has the same name, and this SDK release finds an entry by the name",
+			styles.RenderWarning("!"), id)
 	case environmentconfigs.Conflict:
+		if change.PreviousID == change.ConflictingID {
+			log.Warn().Msgf("  %s %s: not updated, because more than one entry has the Id %s. Remove the one you do not need in the Unity editor, and run this command again",
+				styles.RenderWarning("!"), id, styles.RenderTechnical(change.PreviousID))
+			return
+		}
 		log.Warn().Msgf("  %s %s: not updated, because both %s and %s point to its game server. Remove the one you do not need in the Unity editor, and run this command again",
 			styles.RenderWarning("!"), id, styles.RenderTechnical(change.PreviousID), styles.RenderTechnical(change.ConflictingID))
 	default:
