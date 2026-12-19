@@ -2,7 +2,7 @@
  * Copyright Metaplay. Licensed under the Apache-2.0 license.
  */
 
-package unityenvconfig
+package environmentconfigs
 
 import (
 	"encoding/json"
@@ -278,7 +278,7 @@ func TestEntriesNotNamedAreNeverRemoved(t *testing.T) {
 }
 
 func TestRejectsFileThatIsNotAnArrayOfObjects(t *testing.T) {
-	for _, file := range []string{`{}`, `[1]`, `not json`, `[{"Id": "x"} {}]`} {
+	for _, file := range []string{`{}`, `[1]`, `not json`, `[{"Id": "x"} {}]`, `null`} {
 		if _, _, err := Apply([]byte(file), []Environment{environment("x")}); err == nil {
 			t.Errorf("expected %q to be rejected", file)
 		}
@@ -301,12 +301,6 @@ func TestValidate(t *testing.T) {
 		if env.Validate() == nil {
 			t.Errorf("%s: expected an error", name)
 		}
-	}
-}
-
-func TestRefusesNullFile(t *testing.T) {
-	if _, _, err := Apply([]byte("null"), nil); err == nil {
-		t.Fatal("expected an error for a null file")
 	}
 }
 

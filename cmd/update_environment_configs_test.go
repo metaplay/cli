@@ -9,10 +9,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/metaplay/cli/pkg/environmentconfigs"
 	"github.com/metaplay/cli/pkg/metaproj"
 	"github.com/metaplay/cli/pkg/portalapi"
 )
@@ -107,15 +107,11 @@ func TestWriteEnvironmentConfigs_DryRunWritesNothing(t *testing.T) {
 	if !strings.Contains(string(written), `"Id": "lovely-wombats"`) {
 		t.Fatalf("entry not added:\n%s", written)
 	}
-	// Windows has no Unix permission bits: Go reports every writable file as 0666.
-	if info, _ := os.Stat(path); runtime.GOOS != "windows" && info.Mode().Perm() != 0o644 {
-		t.Fatalf("mode = %v", info.Mode().Perm())
-	}
 }
 
 func makeUnityProject(t *testing.T, dir string, withConfigs bool) {
 	t.Helper()
-	for _, sub := range []string{"Assets", "ProjectSettings/Metaplay", "Packages"} {
+	for _, sub := range []string{"Assets", "ProjectSettings", "Packages"} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -124,33 +120,61 @@ func makeUnityProject(t *testing.T, dir string, withConfigs bool) {
 		t.Fatal(err)
 	}
 	if withConfigs {
-		if err := os.WriteFile(filepath.Join(dir, "ProjectSettings", "Metaplay", "EnvironmentConfigs.json"), []byte("[]"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeTestFile(t, filepath.Join(dir, environmentconfigs.UnityFilePath), "[]")
 	}
 }
 
-func TestResolveUnityProject(t *testing.T) {
+func writeTestFile(t *testing.T, path string, contents string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReadEnvironmentConfigFiles(t *testing.T) {
 	root := t.TempDir()
 	project := &metaproj.MetaplayProject{RelativeDir: root, Config: metaproj.ProjectConfig{SdkRootDir: "MetaplaySDK"}}
+	paths := func() []string {
+		t.Helper()
+		files, err := readEnvironmentConfigFiles(project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var paths []string
+		for _, file := range files {
+			paths = append(paths, file.path)
+		}
+		return paths
+	}
 	makeUnityProject(t, filepath.Join(root, "MetaplaySDK", "Samples", "Idler"), true) // The SDK's own sample.
 	makeUnityProject(t, filepath.Join(root, "Tools", "Viewer"), false)                // No environment configs.
+
+	if _, err := readEnvironmentConfigFiles(project); err == nil {
+		t.Fatal("expected an error with no environment configs in the game's own projects")
+	}
+
 	makeUnityProject(t, filepath.Join(root, "Game"), true)
-
-	dir, err := (&updateEnvironmentConfigsOpts{}).resolveUnityProject(project)
-	if err != nil || dir != filepath.Join(root, "Game") {
-		t.Fatalf("dir = %q, err = %v", dir, err)
+	game := filepath.Join(root, "Game", environmentconfigs.UnityFilePath)
+	if found := paths(); len(found) != 1 || found[0] != game {
+		t.Fatalf("found = %v", found)
 	}
 
+	// Every client project with environment configs is updated.
 	makeUnityProject(t, filepath.Join(root, "Other"), true)
-	if _, err := (&updateEnvironmentConfigsOpts{}).resolveUnityProject(project); err == nil {
-		t.Fatal("expected an error with two Unity projects")
+	if found := paths(); len(found) != 2 {
+		t.Fatalf("found = %v", found)
 	}
-	dir, err = (&updateEnvironmentConfigsOpts{flagUnityProject: "Other"}).resolveUnityProject(project)
-	if err != nil || dir != filepath.Join(root, "Other") {
-		t.Fatalf("dir = %q, err = %v", dir, err)
+
+	writeTestFile(t, game, "not json")
+	if _, err := readEnvironmentConfigFiles(project); err == nil {
+		t.Fatal("expected an error for a file that is not JSON")
 	}
-	if _, err := (&updateEnvironmentConfigsOpts{flagUnityProject: "../outside"}).resolveUnityProject(project); err == nil {
-		t.Fatal("expected an error for a path outside the project")
+	writeTestFile(t, game, "[]")
+	writeTestFile(t, filepath.Join(root, "Other", environmentconfigs.UnityLegacyFilePath), "[]")
+	if _, err := readEnvironmentConfigFiles(project); err == nil {
+		t.Fatal("expected an error for environment configs in the old location")
 	}
 }

@@ -2,8 +2,9 @@
  * Copyright Metaplay. Licensed under the Apache-2.0 license.
  */
 
-// Package unityenvconfig updates the environment configs of a Unity project that uses the Metaplay SDK,
-// Release 34 or later: the ProjectSettings/Metaplay/EnvironmentConfigs.json file.
+// Package environmentconfigs updates a game client's environment configs: the EnvironmentConfigs.json file of a
+// project that uses the Metaplay SDK, Release 34 or later. Where the file lives depends on the game engine. Unity
+// is the one engine with environment configs so far, so the file is merged and written as the Unity editor does.
 //
 // It applies the same changes the Unity editor applies when an environment's config is pasted into its
 // Environment Configs window, with two differences: an entry's own ClientLoggingConfig is kept, and an
@@ -11,7 +12,7 @@
 // becoming a duplicate. Every key it does not own is kept with its value and in its place, including the game's
 // own fields. A changed file is written as the Unity editor writes it, so a file the editor wrote changes only
 // where an entry changed. It never removes an entry.
-package unityenvconfig
+package environmentconfigs
 
 import (
 	"bytes"
@@ -24,12 +25,12 @@ import (
 	"strings"
 )
 
-// FilePath is the environment config file's path, relative to the Unity project's root.
-var FilePath = filepath.Join("ProjectSettings", "Metaplay", "EnvironmentConfigs.json")
+// UnityFilePath is the environment config file's path, relative to the Unity project's root.
+var UnityFilePath = filepath.Join("ProjectSettings", "Metaplay", "EnvironmentConfigs.json")
 
-// LegacyFilePath is where SDK releases before the move to ProjectSettings kept the file. The Unity editor
+// UnityLegacyFilePath is where SDK releases before the move to ProjectSettings kept the file. The Unity editor
 // refuses to load when both files exist and differ, so a project still holding it must be migrated in Unity.
-var LegacyFilePath = filepath.Join("Assets", "Resources", "Metaplay", "Editor", "EnvironmentConfigs.json")
+var UnityLegacyFilePath = filepath.Join("Assets", "Resources", "Metaplay", "Editor", "EnvironmentConfigs.json")
 
 // Environment is what a game client and the Unity editor need to reach one environment.
 type Environment struct {
@@ -119,7 +120,7 @@ type Change struct {
 // incomplete config is never written.
 //
 // It returns the file's new contents, which are the input bytes themselves when nothing changed, and one
-// Change for each environment, in order.
+// Change for each environment, in order. With no environments it only checks that the file can be read.
 func Apply(file []byte, environments []Environment) ([]byte, []Change, error) {
 	entries, err := parseEntries(file)
 	if err != nil {
@@ -290,7 +291,6 @@ func clientGameConfigBuildAPIConfig(env Environment) gameConfigBuildAPIConfig {
 	}
 }
 
-// marshal encodes a value as compact JSON, escaping no HTML characters, as the Unity editor's serializer does.
 // mustMarshal encodes a value as the Unity editor writes it, without HTML escaping. It is only given strings and
 // the structs above, which always encode.
 func mustMarshal(value any) json.RawMessage {
