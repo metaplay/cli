@@ -5,7 +5,6 @@
 package cmd
 
 import (
-	"bytes"
 	"errors"
 	"io/fs"
 	"os"
@@ -18,15 +17,6 @@ import (
 	"github.com/metaplay/cli/pkg/styles"
 	"github.com/rs/zerolog/log"
 )
-
-// plannedFile is a file the command means to write, computed before anything is written.
-type plannedFile struct {
-	path     string
-	original []byte
-	updated  []byte
-}
-
-func (f plannedFile) changed() bool { return !bytes.Equal(f.original, f.updated) }
 
 // planEnvironmentConfigs computes the game client's EnvironmentConfigs.json files with the client configs of the
 // project's environments from the Metaplay Portal. It writes nothing. A project with no such file, such as one
@@ -85,7 +75,8 @@ func planEnvironmentConfigFiles(files []environmentConfigsFile, response *portal
 		if migrated {
 			log.Info().Msg(styles.RenderMuted("  A renamed environment that was your active one must be selected again in the Unity editor."))
 		}
-		planned = append(planned, plannedFile{file.path, file.contents, updated})
+		planned = append(planned, plannedFile{path: file.path, content: updated,
+			afterWrite: "If the Environment Configs window is open in the Unity editor, click 'Refresh Editor From File'."})
 	}
 	return planned, nil
 }

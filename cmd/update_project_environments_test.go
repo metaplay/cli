@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -30,12 +31,11 @@ func updateEnvironmentsInYAML(t *testing.T, input string, envs []portalapi.Envir
 	if err := os.WriteFile(path, []byte(input), 0600); err != nil {
 		t.Fatal(err)
 	}
-	err := (&updateProjectEnvironmentsOpts{}).updateProjectConfigEnvironments(project, envs)
-	got, readErr := os.ReadFile(path)
-	if readErr != nil {
-		t.Fatal(readErr)
+	file, err := (&updateProjectEnvironmentsOpts{}).mergeProjectConfigEnvironments(project, envs)
+	if err != nil || file == nil {
+		return input, err
 	}
-	return string(got), err
+	return string(file.content), nil
 }
 
 func TestUpdateEnvironments(t *testing.T) {
@@ -254,7 +254,11 @@ environments:
 			if err := os.WriteFile(path, []byte(input), 0600); err != nil {
 				t.Fatal(err)
 			}
-			err := (&updateProjectEnvironmentsOpts{}).syncProjectEnvironments(project, portalapi.NewClient(&auth.TokenSet{AccessToken: "test-token"}))
+			o := &updateProjectEnvironmentsOpts{}
+			planned, err := o.planFiles(project, portalapi.NewClient(&auth.TokenSet{AccessToken: "test-token"}))
+			if err == nil {
+				err = o.writePlannedFiles(context.Background(), planned)
+			}
 			if (err != nil) != tc.wantErr || calls.Load() != 1 {
 				t.Fatalf("calls=%d, error=%v", calls.Load(), err)
 			}

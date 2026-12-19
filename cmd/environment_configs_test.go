@@ -65,7 +65,7 @@ func TestEnvironmentsFromPortal_SetsAsideIncompleteEnvironments(t *testing.T) {
 	}
 }
 
-func TestWriteEnvironmentConfigs_LeavesUnreadableEntriesAlone(t *testing.T) {
+func TestPlanEnvironmentConfigFiles_LeavesUnreadableEntriesAlone(t *testing.T) {
 	original := "[\n  {\n    \"Version\": 2,\n    \"Id\": \"no-role\",\n    \"DisplayName\": \"Mine\"\n  }\n]"
 	path := filepath.Join(t.TempDir(), "EnvironmentConfigs.json")
 	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
@@ -79,8 +79,8 @@ func TestWriteEnvironmentConfigs_LeavesUnreadableEntriesAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(planned) != 1 || planned[0].changed() {
-		t.Fatalf("file would change:\n%s", planned[0].updated)
+	if len(planned) != 1 || string(planned[0].content) != original {
+		t.Fatalf("file would change:\n%s", planned[0].content)
 	}
 }
 
@@ -111,7 +111,7 @@ func TestWritePlannedFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	planned := []plannedFile{{changed, []byte("old"), []byte("new")}, {same, []byte("old"), []byte("old")}}
+	planned := []plannedFile{{path: changed, content: []byte("new")}, {path: same, content: []byte("old")}}
 	read := func(path string) string {
 		t.Helper()
 		contents, err := os.ReadFile(path)

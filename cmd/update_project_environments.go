@@ -107,52 +107,71 @@ func (o *updateProjectEnvironmentsOpts) Run(cmd *cobra.Command) error {
 	log.Info().Msg(styles.RenderTitle("Update Environments from Portal"))
 	log.Info().Msg("")
 
-	// Both files are computed before either is written, so a failure leaves both as they were.
 	portalClient := portalapi.NewClient(tokenSet)
+	planned, err := o.planFiles(project, portalClient)
+	if err != nil {
+		return err
+	}
+	return o.writePlannedFiles(cmd.Context(), planned)
+}
+
+// planFiles computes both local copies of the project's environments, metaplay-project.yaml and the game
+// client's environment configs, and says what changes in each. It writes nothing, so a failure leaves both files
+// as they were.
+func (o *updateProjectEnvironmentsOpts) planFiles(project *metaproj.MetaplayProject, portalClient *portalapi.Client) ([]plannedFile, error) {
 	projectEnvironments, err := portalClient.FetchProjectEnvironments(project.Config.ProjectHumanID)
 	if err != nil {
-		return fmt.Errorf("failed to fetch project environments from the portal: %w", err)
+		return nil, fmt.Errorf("failed to fetch project environments from the portal: %w", err)
 	}
 	log.Debug().Msgf("Found following environments for project: %+v", projectEnvironments)
 	log.Info().Msgf("%s:", styles.RenderTechnical(metaproj.ConfigFileName))
+	var planned []plannedFile
 	projectFile, err := o.mergeProjectConfigEnvironments(project, projectEnvironments)
 	if err != nil {
-		return err
-	}
-	planned, err := planEnvironmentConfigs(project, portalClient)
-	if err != nil {
-		return err
+		return nil, err
 	}
 	if projectFile != nil {
-		planned = append([]plannedFile{*projectFile}, planned...)
+		planned = append(planned, *projectFile)
 	}
-	return o.writePlannedFiles(cmd.Context(), planned)
+	environmentConfigs, err := planEnvironmentConfigs(project, portalClient)
+	if err != nil {
+		return nil, err
+	}
+	return append(planned, environmentConfigs...), nil
+}
+
+// plannedFile is a file the command means to write, computed before anything is written.
+type plannedFile struct {
+	path    string
+	content []byte
+	// afterWrite is what the user should know once the file has been written, if anything.
+	afterWrite string
 }
 
 // writePlannedFiles writes the files that change, or with --dry-run only says which ones would.
 func (o *updateProjectEnvironmentsOpts) writePlannedFiles(ctx context.Context, planned []plannedFile) error {
 	plan := filesetwriter.NewPlan(tui.IsInteractiveMode())
-	log.Info().Msg("")
-	toWrite := 0
-	writesEnvironmentConfigs := false
 	for _, file := range planned {
-		path := styles.RenderTechnical(file.path)
-		switch {
-		case !file.changed():
-			log.Info().Msgf("%s is up to date.", path)
-		case o.flagDryRun:
-			log.Info().Msgf("Dry run: %s would be updated.", path)
-		default:
-			plan.AddUpdate(file.path, file.updated, 0o644, "update environments")
-			toWrite++
-			writesEnvironmentConfigs = writesEnvironmentConfigs || filepath.Base(file.path) != metaproj.ConfigFileName
-		}
-	}
-	if toWrite == 0 {
-		return nil
+		plan.AddUpdate(file.path, file.content, 0o644, "update environments")
 	}
 	if err := plan.Scan(); err != nil {
 		return err
+	}
+	log.Info().Msg("")
+	var notes []string
+	for i, result := range plan.Results() {
+		path := styles.RenderTechnical(result.WritePath)
+		switch {
+		case result.Action == filesetwriter.ActionUnchanged:
+			log.Info().Msgf("%s is up to date.", path)
+		case o.flagDryRun:
+			log.Info().Msgf("Dry run: %s would be updated.", path)
+		case planned[i].afterWrite != "":
+			notes = append(notes, planned[i].afterWrite)
+		}
+	}
+	if o.flagDryRun || plan.FilesToWrite() == 0 {
+		return nil
 	}
 	if err := plan.WaitForWritable(ctx, false); err != nil {
 		return err
@@ -160,42 +179,9 @@ func (o *updateProjectEnvironmentsOpts) writePlannedFiles(ctx context.Context, p
 	if err := plan.Execute(); err != nil {
 		return err
 	}
-	if writesEnvironmentConfigs {
-		log.Info().Msg(styles.RenderMuted("If the Environment Configs window is open in the Unity editor, click 'Refresh Editor From File'."))
+	for _, note := range notes {
+		log.Info().Msg(styles.RenderMuted(note))
 	}
-	return nil
-}
-
-func (o *updateProjectEnvironmentsOpts) syncProjectEnvironments(project *metaproj.MetaplayProject, portalClient *portalapi.Client) error {
-	projectEnvironments, err := portalClient.FetchProjectEnvironments(project.Config.ProjectHumanID)
-	if err != nil {
-		return fmt.Errorf("failed to fetch project environments from the portal: %w", err)
-	}
-	log.Debug().Msgf("Found following environments for project: %+v", projectEnvironments)
-
-	// Update the environments in metaplay-project.yaml.
-	err = o.updateProjectConfigEnvironments(project, projectEnvironments)
-	if err != nil {
-		return err
-	}
-
-	log.Info().Msg("")
-	log.Info().Msg(styles.RenderSuccess("✅ Successfully updated environments!"))
-	return nil
-}
-
-// Update the metaplay-project.yaml to be up-to-date with newEnvironments.
-func (o *updateProjectEnvironmentsOpts) updateProjectConfigEnvironments(project *metaproj.MetaplayProject, newPortalEnvironments []portalapi.EnvironmentInfo) error {
-	file, err := o.mergeProjectConfigEnvironments(project, newPortalEnvironments)
-	if err != nil || file == nil {
-		return err
-	}
-	if err := os.WriteFile(file.path, file.updated, 0644); err != nil {
-		return fmt.Errorf("failed to write updated config: %w", err)
-	}
-
-	log.Info().Msg("")
-	log.Info().Msgf("%s Updated environments in %s", styles.RenderSuccess("✓"), styles.RenderTechnical("metaplay-project.yaml"))
 	return nil
 }
 
@@ -322,25 +308,32 @@ func (o *updateProjectEnvironmentsOpts) mergeProjectConfigEnvironments(project *
 		for _, old := range existing.Values {
 			fields[old.Key.GetToken().Value] = old
 		}
+		changed := false
 		fresh.AddColumn(existing.Values[0].Key.GetToken().Position.Column - fresh.Values[0].Key.GetToken().Position.Column)
 		for _, field := range fresh.Values {
 			old := fields[field.Key.GetToken().Value]
 			if old == nil {
+				changed = true
 				existing.Values = append(existing.Values, field)
 			} else if old.Value.GetToken().Value != field.Value.GetToken().Value {
+				changed = true
 				if err := field.Value.SetComment(old.Value.GetComment()); err != nil {
 					return nil, err
 				}
 				old.Value = field.Value
 			}
 		}
-		log.Info().Msgf("%s Update environment %s on %s", styles.RenderSuccess("*"), portalEnv.HumanID, portalEnv.StackDomain)
+		if changed {
+			log.Info().Msgf("%s Update environment %s on %s", styles.RenderSuccess("*"), portalEnv.HumanID, portalEnv.StackDomain)
+		} else {
+			log.Info().Msgf("%s Environment %s on %s is up to date", styles.RenderMuted("="), portalEnv.HumanID, portalEnv.StackDomain)
+		}
 	}
 
-	// Write the updated YAML back to the file
+	// Render the updated YAML and validate it.
 	updated := []byte(root.String())
 	if err := metaproj.ValidateEnvironmentUpdate(updated); err != nil {
 		return nil, fmt.Errorf("invalid environment update, project file left unchanged: %w", err)
 	}
-	return &plannedFile{projectConfigFilePath, configFileBytes, updated}, nil
+	return &plannedFile{path: projectConfigFilePath, content: updated}, nil
 }
