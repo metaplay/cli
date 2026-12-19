@@ -62,6 +62,9 @@ func init() {
 			reported and its entry is left as it is. Entries for other environments, such as offline and
 			localhost, are not changed, and no entry is ever removed.
 
+			A project with no environment configs file, such as one with only a web client, is left as it
+			is: the command creates no file.
+
 			In Unity, close the Environment Configs window before running this, or click its 'Refresh Editor
 			From File' button afterwards. Otherwise the window can save its own copy over the file.
 
@@ -102,8 +105,15 @@ func (o *updateEnvironmentConfigsOpts) Run(cmd *cobra.Command) error {
 	}
 
 	// Check the files before logging in, so a problem with one does not wait for a login.
-	if _, err := readEnvironmentConfigFiles(project); err != nil {
+	found, err := readEnvironmentConfigFiles(project)
+	if err != nil {
 		return err
+	}
+	// A game whose clients keep no environment configs, such as a web client, has nothing to update.
+	if len(found) == 0 {
+		log.Info().Msgf("No environment configs found in %s, so there is nothing to update.", project.RelativeDir)
+		log.Info().Msg(styles.RenderMuted("A Unity project gets ProjectSettings/Metaplay/EnvironmentConfigs.json when it is first opened in the Unity editor with the Metaplay SDK."))
+		return nil
 	}
 
 	authProvider, err := getAuthProvider(project, "metaplay")
@@ -172,7 +182,8 @@ type environmentConfigsFile struct {
 // readEnvironmentConfigFiles reads the environment configs of each of the game's client projects, found from the
 // project directory: the one that holds metaplay-project.yaml. Where a client project keeps the file depends on
 // its game engine, and Unity is the one engine with environment configs so far. Projects in the SDK directory, and
-// in a directory with a metaplay-project.yaml of its own, are not this game's, so they are skipped.
+// in a directory with a metaplay-project.yaml of its own, are not this game's, so they are skipped. A game with
+// no such file gives an empty list.
 func readEnvironmentConfigFiles(project *metaproj.MetaplayProject) ([]environmentConfigsFile, error) {
 	unityProjects, err := findUnityProjectPaths(project.RelativeDir, 0, project.GetSdkRootDir())
 	if err != nil {
@@ -190,10 +201,6 @@ func readEnvironmentConfigFiles(project *metaproj.MetaplayProject) ([]environmen
 		if file != nil {
 			files = append(files, *file)
 		}
-	}
-	if len(files) == 0 {
-		return nil, clierrors.Newf("No environment configs found in %s", project.RelativeDir).
-			WithSuggestion("Open the game's Unity project in the Unity editor once, so the Metaplay SDK creates ProjectSettings/Metaplay/EnvironmentConfigs.json")
 	}
 	return files, nil
 }

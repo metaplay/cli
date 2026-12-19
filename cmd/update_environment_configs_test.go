@@ -153,8 +153,9 @@ func TestReadEnvironmentConfigFiles(t *testing.T) {
 	makeUnityProject(t, filepath.Join(root, "MetaplaySDK", "Samples", "Idler"), true) // The SDK's own sample.
 	makeUnityProject(t, filepath.Join(root, "Tools", "Viewer"), false)                // No environment configs.
 
-	if _, err := readEnvironmentConfigFiles(project); err == nil {
-		t.Fatal("expected an error with no environment configs in the game's own projects")
+	// A game with no environment configs of its own has nothing to update, which is not an error.
+	if found := paths(); len(found) != 0 {
+		t.Fatalf("found = %v", found)
 	}
 
 	makeUnityProject(t, filepath.Join(root, "Game"), true)
