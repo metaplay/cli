@@ -59,9 +59,8 @@ var rootCmd = &cobra.Command{
 		# Run your game server locally for development
 		MyGame$ metaplay dev server
 
-		# Manually deploy your game server to a cloud environment
-		MyGame$ metaplay build image
-		MyGame$ metaplay deploy server
+		# Build your game server and deploy it to a cloud environment
+		MyGame$ metaplay deploy server --build
 
 		# View server logs in a cloud environment
 		MyGame$ metaplay debug logs
