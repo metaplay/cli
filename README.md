@@ -141,19 +141,21 @@ For a new game, see the [Sample Projects](https://docs.metaplay.io/introduction/
 You must run the steps in the same directory as your `metaplay-project.yaml` project config file
 is located.
 
-First, build the game server docker image.
+Build the game server docker image and deploy it to an environment:
+
+```bash
+MyProject$ metaplay deploy server <environment> --build
+```
+
+The command builds the image, pushes it to the environment's registry, and deploys it.
+
+To build and deploy as separate steps, for example in a CI pipeline, use `metaplay build image` and pass the
+image to `metaplay deploy server`:
 
 ```bash
 MyProject$ metaplay build image <image>:<tag>
-```
-
-Then, deploy the game server to an environment:
-
-```bash
 MyProject$ metaplay deploy server <environment> <image>:<tag>
 ```
-
-The command also pushes the docker image to the environment's registry.
 
 ### View Game Server Logs
 
