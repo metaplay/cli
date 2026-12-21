@@ -5,7 +5,9 @@
 package skills
 
 import (
+	"bytes"
 	"errors"
+	"io/fs"
 	"testing"
 )
 
@@ -160,5 +162,28 @@ func TestEmbedded_DescriptionUnderLimit(t *testing.T) {
 					s.ID, subSkillID, len(d), MaxDescriptionLength)
 			}
 		}
+	}
+}
+
+// Installed skill files are committed to users' repositories, so the payload must
+// not depend on the platform the CLI was built on (see .gitattributes).
+//
+// Reads embeddedData directly: EmbeddedFS returns the on-disk files in dev builds.
+func TestEmbedded_UsesLFLineEndings(t *testing.T) {
+	err := fs.WalkDir(embeddedData, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		content, err := embeddedData.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if bytes.ContainsRune(content, '\r') {
+			t.Errorf("%s contains a carriage return; check the eol rule in .gitattributes", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk embedded data: %v", err)
 	}
 }
