@@ -35,7 +35,8 @@ func init() {
 			- Backend/SharedCode.Tests
 			- Backend/Server.Tests
 
-			This includes running the Metaplay SDK unit test projects:
+			This includes running the Metaplay SDK unit test projects, unless the project references the SDK as
+			NuGet packages:
 			- Backend/Cloud.Tests
 			- Backend/Cloud.Serialization.Compilation.Tests
 			- Backend/Server.Tests
@@ -66,22 +67,23 @@ func (o *testDotnetUnitOpts) Run(cmd *cobra.Command) error {
 	log.Info().Msg(styles.RenderTitle("Run .NET Unit Tests"))
 	log.Info().Msg("")
 
-	sdkMetadata, err := project.SdkMetadata()
-	if err != nil {
-		return err
-	}
-
 	// Check for .NET SDK installation and required version (based on SDK version)
-	if err := checkDotnetSdkVersion(ctx, sdkMetadata.MinDotnetSdkVersion); err != nil {
+	if err := checkProjectDotnetSdkVersion(ctx, project); err != nil {
 		return err
 	}
 
-	// Construct absolute paths to the test projects under the SDK root
-	sdkRoot := project.GetSdkRootDir()
-	testProjects := []string{
-		filepath.Join(sdkRoot, "Backend", "Cloud.Tests"),
-		filepath.Join(sdkRoot, "Backend", "Cloud.Serialization.Compilation.Tests"),
-		filepath.Join(sdkRoot, "Backend", "Server.Tests"),
+	// Construct absolute paths to the test projects under the SDK root. A project on the SDK's NuGet
+	// packages has no SDK tests to run.
+	var testProjects []string
+	if project.UsesSdkPackages() {
+		log.Info().Msg(styles.RenderMuted("The project references the SDK as NuGet packages, so only its own tests run"))
+	} else {
+		sdkRoot := project.GetSdkRootDir()
+		testProjects = []string{
+			filepath.Join(sdkRoot, "Backend", "Cloud.Tests"),
+			filepath.Join(sdkRoot, "Backend", "Cloud.Serialization.Compilation.Tests"),
+			filepath.Join(sdkRoot, "Backend", "Server.Tests"),
+		}
 	}
 
 	// Execute SDK tests one project at a time for clearer output

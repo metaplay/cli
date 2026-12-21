@@ -70,7 +70,8 @@ func init() {
 			- sourceDir: directory of the built files, relative to metaplay-project.yaml.
 			- preset: the name of one of the Metaplay SDK's presets to start from: 'blazor'
 			  for Blazor WebAssembly clients. A preset is a YAML file of the fields below
-			  except prefix, and the SDK has its presets in <sdkRootDir>/WebClientPresets/.
+			  except prefix, and the SDK has its presets in <sdkRootDir>/WebClientPresets/,
+			  or for a project on the SDK's NuGet packages, in the files of its SDK release.
 			- presetFile: a preset file of the project's own to start from, instead of an
 			  SDK preset, relative to metaplay-project.yaml.
 			- prefix: path under the environment's web client location to upload to, eg,
@@ -176,7 +177,16 @@ func (o *deployWebClientOpts) Run(cmd *cobra.Command) error {
 			WithSuggestion("Build the web client first")
 	}
 
-	config, err := webClient.Resolve(project.RelativeDir, project.GetSdkRootDir())
+	// An SDK preset is in the SDK's files: the project's MetaplaySDK directory, or the files of the
+	// SDK release of a project on the SDK's NuGet packages.
+	sdkDir := ""
+	if webClient.Preset != "" {
+		sdkDir, err = sdkFilesDir(cmd.Context(), project)
+		if err != nil {
+			return err
+		}
+	}
+	config, err := webClient.Resolve(project.RelativeDir, sdkDir)
 	if err != nil {
 		return clierrors.Wrapf(err, "Failed to apply the web client's preset").
 			WithSuggestion("Check the web client's 'preset' or 'presetFile' in metaplay-project.yaml")

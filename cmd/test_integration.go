@@ -152,10 +152,19 @@ func (o *testIntegrationOpts) Prepare(cmd *cobra.Command, args []string) error {
 }
 
 // selectIntegrationTests returns the tests the user selected, or all relevant tests if none were
-// selected. The dashboard tests are relevant only when the project declares a custom dashboard.
-func selectIntegrationTests(requested []string, usesCustomDashboard bool) (tests []integrationTest, dashboardSkipped bool, err error) {
+// selected. The dashboard tests are relevant only when the project declares a custom dashboard and
+// has the SDK's sources: they run in the image of Dockerfile.server's playwright-ts-tests stage,
+// which the Dockerfile of a project on the SDK's NuGet packages does not have.
+func selectIntegrationTests(requested []string, usesCustomDashboard, usesSdkPackages bool) (tests []integrationTest, dashboardSkipped bool, err error) {
 	for _, t := range integrationTests {
 		if len(requested) > 0 && !slices.Contains(requested, t.name) {
+			continue
+		}
+		if t.name == "dashboard" && usesSdkPackages {
+			if len(requested) > 0 {
+				return nil, false, clierrors.New("The project references the Metaplay SDK as NuGet packages, so it has no dashboard tests to run")
+			}
+			dashboardSkipped = true
 			continue
 		}
 		// Build dashboard image only when the project has a custom dashboard.
@@ -190,7 +199,7 @@ func (o *testIntegrationOpts) Run(cmd *cobra.Command) error {
 	integrationTestsConfig := project.Config.IntegrationTests
 
 	// Build the list of tests to run, filtered by --test if specified.
-	tests, dashboardSkipped, err := selectIntegrationTests(o.flagTests, project.UsesCustomDashboard())
+	tests, dashboardSkipped, err := selectIntegrationTests(o.flagTests, project.UsesCustomDashboard(), project.UsesSdkPackages())
 	if err != nil {
 		return err
 	}
@@ -247,7 +256,11 @@ func (o *testIntegrationOpts) Run(cmd *cobra.Command) error {
 	}
 	log.Info().Msgf("Tests to run:           %s", styles.RenderTechnical(strings.Join(testsToRun, ", ")))
 	if dashboardSkipped {
-		log.Info().Msgf("                        %s", styles.RenderMuted("(skipping 'dashboard': the project has no custom dashboard)"))
+		reason := "the project has no custom dashboard"
+		if project.UsesSdkPackages() {
+			reason = "the project references the SDK as NuGet packages"
+		}
+		log.Info().Msgf("                        %s", styles.RenderMuted(fmt.Sprintf("(skipping 'dashboard': %s)", reason)))
 	}
 	log.Info().Msgf("Test output directory:  %s", styles.RenderTechnical(o.flagOutputDir))
 	log.Info().Msgf("Timeout:                %s", styles.RenderTechnical(o.flagTimeout.String()))

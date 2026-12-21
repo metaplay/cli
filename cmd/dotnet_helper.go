@@ -18,6 +18,7 @@ import (
 
 	"github.com/hashicorp/go-version"
 	clierrors "github.com/metaplay/cli/internal/errors"
+	"github.com/metaplay/cli/pkg/metaproj"
 	"github.com/metaplay/cli/pkg/styles"
 	"github.com/rs/zerolog/log"
 )
@@ -71,8 +72,23 @@ Visit: https://dotnet.microsoft.com/download for instructions specific to your o
 	}
 }
 
+// checkProjectDotnetSdkVersion checks that the .NET SDK is installed, and is the minimum version of the
+// project's Metaplay SDK or newer. A project on the SDK's NuGet packages has no version.yaml with that
+// minimum, so for it only the installation is checked: its global.json and the packages decide the rest.
+func checkProjectDotnetSdkVersion(ctx context.Context, project *metaproj.MetaplayProject) error {
+	var requiredDotnetVersion *version.Version
+	if !project.UsesSdkPackages() {
+		sdkMetadata, err := project.SdkMetadata()
+		if err != nil {
+			return err
+		}
+		requiredDotnetVersion = sdkMetadata.MinDotnetSdkVersion
+	}
+	return checkDotnetSdkVersion(ctx, requiredDotnetVersion)
+}
+
 // Checks if .NET SDK is installed and check that it is recent enough for the SDK
-// version used.
+// version used. A nil requiredDotnetVersion checks only that it is installed.
 func checkDotnetSdkVersion(ctx context.Context, requiredDotnetVersion *version.Version) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -99,6 +115,11 @@ func checkDotnetSdkVersion(ctx context.Context, requiredDotnetVersion *version.V
 	}
 
 	// Print the info.
+	if requiredDotnetVersion == nil {
+		log.Info().Msgf("%s .NET SDK detected: %s", styles.RenderSuccess("✓"), styles.RenderTechnical(installedVersion.String()))
+		log.Info().Msg("")
+		return nil
+	}
 	badge := styles.RenderMuted(fmt.Sprintf("[minimum: %s]", requiredDotnetVersion))
 	log.Info().Msgf("%s .NET SDK detected: %s %s", styles.RenderSuccess("✓"), styles.RenderTechnical(installedVersion.String()), badge)
 
