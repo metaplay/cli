@@ -64,7 +64,7 @@ func init() {
 			You must be logged in to the Metaplay portal (use 'metaplay auth login').
 
 			Related commands:
-			- 'metaplay update project-environments' writes the project's environments into metaplay-project.yaml.
+			- 'metaplay update project-environments' updates the project's environments in metaplay-project.yaml and the game client.
 		`),
 		Example: renderExample(`
 			# List your projects.
