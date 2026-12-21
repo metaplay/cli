@@ -22,11 +22,13 @@ import (
 	"github.com/metaplay/cli/pkg/styles"
 )
 
-// The value of sdkVersion in metaplay-project.yaml, quoted or not.
-var projectSdkVersionPattern = regexp.MustCompile(`(?m)^sdkVersion:[ \t]*("[^"\r\n]*"|'[^'\r\n]*'|[^\s#]+)`)
+// The value of sdkVersion in metaplay-project.yaml, quoted or not, on a line of its own with an
+// optional comment. A value with a YAML tag or anchor, such as '!!str 40.0.0', doesn't match.
+var projectSdkVersionPattern = regexp.MustCompile(`(?m)^sdkVersion:[ \t]*("[^"\r\n]*"|'[^'\r\n]*'|[^\s#'"!&*][^\s#]*)[ \t]*(?:#[^\r\n]*)?\r?$`)
 
-// MetaplaySDKVersion in Directory.Build.props, the version of the project's Metaplay packages.
-var propsSdkVersionPattern = regexp.MustCompile(`<MetaplaySDKVersion>[^<]*</MetaplaySDKVersion>`)
+// The value of MetaplaySDKVersion in Directory.Build.props, the version of the project's Metaplay
+// packages.
+var propsSdkVersionPattern = regexp.MustCompile(`<MetaplaySDKVersion>([^<]*)</MetaplaySDKVersion>`)
 
 // runForSdkPackages updates a project on the SDK's NuGet packages: it sets sdkVersion in
 // metaplay-project.yaml and MetaplaySDKVersion in Directory.Build.props to the latest publish of the
@@ -89,13 +91,9 @@ func (o *updateSdkOpts) runForSdkPackages(ctx context.Context, projectDir string
 
 	var targetVersion *portalapi.SdkVersionInfo
 	if o.flagToVersion != "" {
-		if currentInfo != nil && portalapi.CanonicalizeSdkVersion(o.flagToVersion) == currentInfo.Version {
-			targetVersion = currentInfo
-		} else {
-			targetVersion, err = resolveTargetVersion(o.flagToVersion, versions, currentRelease)
-			if err != nil {
-				return err
-			}
+		targetVersion, err = resolvePackagesTargetVersion(o.flagToVersion, versions, currentInfo, currentRelease)
+		if err != nil {
+			return err
 		}
 	} else if hasNewerRelease {
 		if hasNewerPublish {
@@ -167,22 +165,32 @@ func (o *updateSdkOpts) runForSdkPackages(ctx context.Context, projectDir string
 	log.Info().Msg(styles.RenderTitle(fmt.Sprintf("Updating SDK to %s", styles.RenderTechnical(targetVersion.Version))))
 	log.Info().Msg("")
 
-	// The packages' version first: if metaplay-project.yaml were changed alone, the project's builds
-	// would restore the old packages with the files of the new release.
+	// Both files are checked before either is written, so that a failure leaves the project as it was.
 	propsPath := filepath.Join(projectDir, "Directory.Build.props")
-	propsUpdated, err := replaceInFile(propsPath, propsSdkVersionPattern, fmt.Sprintf("<MetaplaySDKVersion>%s</MetaplaySDKVersion>", newPackages))
+	propsContent, propsUpdated, err := replacedFileContent(propsPath, propsSdkVersionPattern, newPackages)
 	if err != nil {
 		return err
 	}
-	if propsUpdated {
-		log.Info().Msgf("  Set MetaplaySDKVersion in %s", styles.RenderTechnical(propsPath))
+	projectConfigPath := filepath.Join(projectDir, metaproj.ConfigFileName)
+	configContent, configUpdated, err := replacedFileContent(projectConfigPath, projectSdkVersionPattern, fmt.Sprintf(`"%s"`, newPackages))
+	if err != nil {
+		return err
+	}
+	if !configUpdated {
+		return clierrors.Newf("%s has no sdkVersion that the CLI can update", projectConfigPath).
+			WithSuggestion(fmt.Sprintf("Write it on a line of its own, such as 'sdkVersion: \"%s\"', and run the update again", currentVersion.Original()))
 	}
 
-	projectConfigPath := filepath.Join(projectDir, metaproj.ConfigFileName)
-	if updated, err := replaceInFile(projectConfigPath, projectSdkVersionPattern, fmt.Sprintf(`sdkVersion: "%s"`, newPackages)); err != nil {
+	// The packages' version first: if metaplay-project.yaml were changed alone, the project's builds
+	// would restore the old packages with the files of the new release.
+	if propsUpdated {
+		if err := writeFileContent(propsPath, propsContent); err != nil {
+			return err
+		}
+		log.Info().Msgf("  Set MetaplaySDKVersion in %s", styles.RenderTechnical(propsPath))
+	}
+	if err := writeFileContent(projectConfigPath, configContent); err != nil {
 		return err
-	} else if !updated {
-		return fmt.Errorf("%s has no sdkVersion to update", projectConfigPath)
 	}
 	log.Info().Msgf("  Set sdkVersion in %s", styles.RenderTechnical(projectConfigPath))
 
@@ -198,31 +206,52 @@ func (o *updateSdkOpts) runForSdkPackages(ctx context.Context, projectDir string
 	return nil
 }
 
-// replaceInFile replaces the one match of pattern in the file at path, and reports whether it
-// found one. A missing file has no match.
-func replaceInFile(path string, pattern *regexp.Regexp, replacement string) (bool, error) {
+// resolvePackagesTargetVersion resolves --to-version for a project on the SDK's NuGet packages. A
+// version of the project's own release, or a major version whose latest release is the project's,
+// names the current release, for a newer publish of its packages.
+func resolvePackagesTargetVersion(toVersion string, versions []portalapi.SdkVersionInfo, currentInfo *portalapi.SdkVersionInfo, currentRelease *version.Version) (*portalapi.SdkVersionInfo, error) {
+	if portalapi.IsMajorVersionOnly(toVersion) {
+		if latest := findLatestForMajor(versions, toVersion); latest != nil {
+			log.Info().Msgf("Resolved version %s to %s", styles.RenderTechnical(toVersion), styles.RenderTechnical(latest.Version))
+			toVersion = latest.Version
+		}
+	}
+	if currentInfo != nil && portalapi.CanonicalizeSdkVersion(toVersion) == currentInfo.Version {
+		return currentInfo, nil
+	}
+	return resolveTargetVersion(toVersion, versions, currentRelease)
+}
+
+// replacedFileContent returns the content of the file at path with the first submatch of pattern,
+// which must match once, replaced by value. It returns false if the file or the match is missing.
+func replacedFileContent(path string, pattern *regexp.Regexp, value string) ([]byte, bool, error) {
 	content, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return false, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("failed to read %s: %w", path, err)
+		return nil, false, fmt.Errorf("failed to read %s: %w", path, err)
 	}
-	matches := pattern.FindAllIndex(content, -1)
+	matches := pattern.FindAllSubmatchIndex(content, -1)
 	switch len(matches) {
 	case 0:
-		return false, nil
+		return nil, false, nil
 	case 1:
 	default:
-		return false, fmt.Errorf("%s has %d matches of %s, expected one", path, len(matches), pattern)
+		return nil, false, fmt.Errorf("%s has %d matches of %s, expected one", path, len(matches), pattern)
 	}
-	updated := append(append(append([]byte{}, content[:matches[0][0]]...), replacement...), content[matches[0][1]:]...)
+	start, end := matches[0][2], matches[0][3]
+	return append(append(append([]byte{}, content[:start]...), value...), content[end:]...), true, nil
+}
+
+// writeFileContent writes content to the existing file at path, keeping its permissions.
+func writeFileContent(path string, content []byte) error {
 	info, err := os.Stat(path)
 	if err != nil {
-		return false, err
+		return err
 	}
-	if err := os.WriteFile(path, updated, info.Mode().Perm()); err != nil {
-		return false, fmt.Errorf("failed to write %s: %w", path, err)
+	if err := os.WriteFile(path, content, info.Mode().Perm()); err != nil {
+		return fmt.Errorf("failed to write %s: %w", path, err)
 	}
-	return true, nil
+	return nil
 }

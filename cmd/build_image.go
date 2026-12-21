@@ -590,6 +590,13 @@ func buildDockerImage(ctx context.Context, params buildDockerImageParams) error 
 	// Resolve docker build root directory. All other paths need to be made relative to it.
 	buildRootDir := params.project.GetBuildRootDir()
 
+	// A project on the SDK's NuGet packages gets the SDK release's files as a named build context,
+	// which the legacy builder of 'docker build' doesn't know.
+	if params.project.UsesSdkPackages() && params.buildEngine != "buildx" {
+		return clierrors.Newf("A project on the SDK's NuGet packages builds its images with buildx, not %s", params.buildEngine).
+			WithSuggestion("Use --engine=buildx, the default")
+	}
+
 	// The SDK's files: the project's MetaplaySDK directory, or for a project on the SDK's NuGet
 	// packages, the files of its SDK release.
 	sdkRootPath, err := sdkFilesDir(ctx, params.project)

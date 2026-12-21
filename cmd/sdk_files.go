@@ -59,7 +59,7 @@ func sdkFilesDir(ctx context.Context, project *metaproj.MetaplayProject) (string
 				WithSuggestion("Upgrade the CLI with 'metaplay update cli'")
 		}
 		var err error
-		dir, err = sdkReleaseFilesDir(ctx, sdkVersion)
+		dir, err = sdkReleaseFilesDir(ctx, sdkVersion, packagesVersion)
 		if err != nil {
 			return "", err
 		}
@@ -82,16 +82,20 @@ func sdkFilesDir(ctx context.Context, project *metaproj.MetaplayProject) (string
 }
 
 // sdkReleaseFilesDir returns the directory of the release files of an SDK version in the user's
-// cache, downloading the SDK from the portal first if they are not there. The user must be logged
-// in and able to get the SDK from the portal even when its files are cached. The cache drops the
-// files of other SDK versions after a day without use.
-func sdkReleaseFilesDir(ctx context.Context, sdkVersion *version.Version) (string, error) {
+// cache, for its packages at packagesVersion, downloading the SDK from the portal first if they are
+// not there. The user must be logged in and able to get the SDK from the portal even when its files
+// are cached. The cache drops the files of other versions after a day without use.
+//
+// The cache keeps the files per packages version, not per release: when the tag of a release that
+// is not public yet moves, its SDK on the portal is replaced, and its packages are pushed to NuGet's
+// test gallery again at a new revision, X.Y.Z.R. A project updated to them then gets the new files.
+func sdkReleaseFilesDir(ctx context.Context, sdkVersion, packagesVersion *version.Version) (string, error) {
 	cacheDir, err := os.UserCacheDir()
 	if err != nil {
 		return "", clierrors.Wrap(err, "Failed to find the user's cache directory")
 	}
 	filesRoot := filepath.Join(cacheDir, "metaplay", "sdk-files")
-	dir := filepath.Join(filesRoot, sdkVersion.String())
+	dir := filepath.Join(filesRoot, packagesVersion.String())
 
 	authProvider, err := auth.NewDefaultAuthProvider()
 	if err != nil {
@@ -102,7 +106,10 @@ func sdkReleaseFilesDir(ctx context.Context, sdkVersion *version.Version) (strin
 		return "", err
 	}
 	portalClient := portalapi.NewClient(tokenSet)
-	if err := ensureSdkDownloadContractsAccepted(ctx, portalClient, false); err != nil {
+	// The commands that build with the SDK's files have no --auto-agree: machine users, such as CI's,
+	// have no agreements to accept.
+	if err := acceptSdkAgreements(ctx, portalClient, false, tui.DoConfirmQuestion,
+		"Run the command in an interactive terminal to review and accept it"); err != nil {
 		return "", err
 	}
 	versionInfo, err := portalClient.FindSdkVersionByVersionOrName(sdkVersion.String())
@@ -194,7 +201,8 @@ func extractSdkReleaseFiles(zipPath, targetDir string) error {
 		if !ok || file.FileInfo().IsDir() {
 			continue
 		}
-		if !fs.ValidPath(name) {
+		// fs.ValidPath allows backslashes, which separate a path's elements on Windows.
+		if !fs.ValidPath(name) || !filepath.IsLocal(filepath.FromSlash(name)) {
 			return fmt.Errorf("invalid path in the SDK archive: %s", file.Name)
 		}
 		if err := extractZipFile(file, filepath.Join(targetDir, filepath.FromSlash(name))); err != nil {

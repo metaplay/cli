@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/internal/tui"
 	"github.com/metaplay/cli/pkg/auth"
 	"github.com/metaplay/cli/pkg/common"
@@ -82,9 +83,14 @@ func TestAcceptSdkAgreements(t *testing.T) {
 				prompts++
 				return tc.answers[prompts-1] == 'y', nil
 			}
-			err := acceptSdkAgreements(t.Context(), client, tc.auto, confirm)
+			const suggestion = "Accept it somehow"
+			err := acceptSdkAgreements(t.Context(), client, tc.auto, confirm, suggestion)
 			if (err != nil) != tc.wantErr || gets.Load() != 1 || int(puts.Load()) != tc.writes || prompts != len(tc.answers) {
 				t.Fatalf("GETs %d PUTs %d prompts %d error %v", gets.Load(), puts.Load(), prompts, err)
+			}
+			// In non-interactive mode, the error suggests what the caller can do.
+			if cliErr, ok := clierrors.AsCLIError(err); err != nil && !tc.interactive && (!ok || cliErr.Suggestion != suggestion) {
+				t.Errorf("error %v has no suggestion %q", err, suggestion)
 			}
 		})
 	}

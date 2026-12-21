@@ -135,6 +135,21 @@ func TestExtractSdkReleaseFiles_NoDockerfile(t *testing.T) {
 	}
 }
 
+// An archive entry that would land outside the target directory is refused. Backslashes separate a
+// path's elements only on Windows.
+func TestExtractSdkReleaseFiles_PathOutside(t *testing.T) {
+	names := []string{"MetaplaySDK/../outside"}
+	if runtime.GOOS == "windows" {
+		names = append(names, `MetaplaySDK/a\..\..\outside`)
+	}
+	for _, name := range names {
+		zipPath := writeTestSdkZip(t, map[string]os.FileMode{name: 0o644, "MetaplaySDK/Dockerfile.server-packages": 0o644})
+		if err := extractSdkReleaseFiles(zipPath, filepath.Join(t.TempDir(), "files")); err == nil || !strings.Contains(err.Error(), "invalid path") {
+			t.Errorf("extractSdkReleaseFiles() with %s = %v, want the error about an invalid path", name, err)
+		}
+	}
+}
+
 // The files of METAPLAYCLI_SDK_FILES are used when they are of the release of the project's packages.
 func TestSdkFilesDir_Override(t *testing.T) {
 	testCases := []struct {
