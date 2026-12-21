@@ -5,6 +5,7 @@
 package envapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	clierrors "github.com/metaplay/cli/internal/errors"
+	"github.com/metaplay/cli/internal/tenantapi"
 	"github.com/metaplay/cli/pkg/metahttp"
 )
 
@@ -36,19 +38,7 @@ var ErrRegistryCredentialsNotServed = errors.New("this stack predates the image 
 // Host and repository stay separate because that is how the stack holds them,
 // and one shape then covers registries laid out differently.
 // QualifiedRepository is the only place the two are joined.
-type RegistryCredentials struct {
-	RegistryHost string `json:"registry_host"`
-	Repository   string `json:"repository"`
-	Username     string `json:"username"`
-	Password     string `json:"password"`
-
-	// PullSecret names the Secret, in the environment's namespace, holding the
-	// credential its pods pull these images with. Empty where none is needed,
-	// as for ECR, whose nodes pull as themselves, and from a stack that
-	// predates the field. It is not checked like the fields above: a missing
-	// one leaves nothing to push to, and this one does not.
-	PullSecret string `json:"pull_secret"`
-}
+type RegistryCredentials tenantapi.RegistryCredentials
 
 // QualifiedRepository is the Repository field prefixed with its host: what a
 // registry client needs, and what the stack does not carry ready-made.
@@ -75,15 +65,26 @@ func (c *RegistryCredentials) DockerCredentials() *DockerCredentials {
 // The stack decides which repository the credential reaches, so nothing here
 // sends one.
 func (target *TargetEnvironment) GetRegistryCredentials() (*RegistryCredentials, error) {
-	path := fmt.Sprintf("/v0/credentials/%s/registry", target.HumanID)
+	v1, err := target.useTenantV1(context.Background(), "tenantRegistryCredentials")
+	if err != nil {
+		return nil, err
+	}
+	method, path := http.MethodPost, fmt.Sprintf("/v0/credentials/%s/registry", target.HumanID)
+	if v1 {
+		req, err := tenantapi.NewTenantRegistryCredentialsRequest("/", target.HumanID)
+		if err != nil {
+			return nil, err
+		}
+		method, path = req.Method, req.URL.RequestURI()
+	}
 	log.Debug().Msgf("Get image registry credentials from %s%s", target.StackApiClient.BaseURL, path)
 
 	// A 404 is expected here: it is how a stack older than the endpoint answers.
 	// Every command reaching such a stack's images takes this path and recovers
 	// from it, so it must not be logged as a failed request.
-	credentials, err := metahttp.PostExpecting[RegistryCredentials](target.StackApiClient.WithRepeatableRetries(), path, nil, "", http.StatusNotFound)
+	credentials, err := metahttp.RequestExpecting[RegistryCredentials](target.StackApiClient.WithRepeatableRetries().WithSensitiveResponse(), method, path, nil, "", http.StatusNotFound)
 	if err != nil {
-		if isHTTPNotFound(err) {
+		if !v1 && isHTTPNotFound(err) {
 			return nil, ErrRegistryCredentialsNotServed
 		}
 		return nil, clierrors.Wrap(err, "Failed to get the environment's image registry credentials").

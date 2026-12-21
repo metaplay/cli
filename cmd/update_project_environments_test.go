@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/goccy/go-yaml"
+	"github.com/hashicorp/go-version"
 
 	"github.com/metaplay/cli/pkg/auth"
 	"github.com/metaplay/cli/pkg/common"
@@ -29,12 +31,11 @@ func updateEnvironmentsInYAML(t *testing.T, input string, envs []portalapi.Envir
 	if err := os.WriteFile(path, []byte(input), 0600); err != nil {
 		t.Fatal(err)
 	}
-	err := (&updateProjectEnvironmentsOpts{}).updateProjectConfigEnvironments(project, envs)
-	got, readErr := os.ReadFile(path)
-	if readErr != nil {
-		t.Fatal(readErr)
+	file, err := (&updateProjectEnvironmentsOpts{}).mergeProjectConfigEnvironments(project, envs)
+	if err != nil || file == nil {
+		return input, err
 	}
-	return string(got), err
+	return string(file.content), nil
 }
 
 func TestUpdateEnvironments(t *testing.T) {
@@ -253,7 +254,11 @@ environments:
 			if err := os.WriteFile(path, []byte(input), 0600); err != nil {
 				t.Fatal(err)
 			}
-			err := (&updateProjectEnvironmentsOpts{}).syncProjectEnvironments(project, portalapi.NewClient(&auth.TokenSet{AccessToken: "test-token"}))
+			o := &updateProjectEnvironmentsOpts{}
+			planned, err := o.planFiles(project, portalapi.NewClient(&auth.TokenSet{AccessToken: "test-token"}))
+			if err == nil {
+				err = o.writePlannedFiles(context.Background(), planned)
+			}
 			if (err != nil) != tc.wantErr || calls.Load() != 1 {
 				t.Fatalf("calls=%d, error=%v", calls.Load(), err)
 			}
@@ -355,5 +360,31 @@ environments:
 	got, err := updateEnvironmentsInYAML(t, input, []portalapi.EnvironmentInfo{{Name: "New", HumanID: "blue-game-preview", StackDomain: "visible.example.com", Type: "development", HostingType: "self-hosted"}})
 	if err != nil || !strings.Contains(got, "name: New") || !strings.Contains(got, "aliases: [preview]") {
 		t.Fatalf("expected updated environment with alias, got %v and %s", err, got)
+	}
+}
+
+// Running 'update project-environments' right after 'init project-config' must
+// leave the file byte-identical: same fields and same whitespace.
+func TestUpdateAfterInitLeavesFileUnchanged(t *testing.T) {
+	envs := []portalapi.EnvironmentInfo{
+		{Name: "Development", HumanID: "lovely-wombats-build-nimbly", Type: portalapi.EnvironmentTypeDevelopment, StackDomain: "p1.metaplay.io", HostingType: portalapi.HostingTypeMetaplayHosted},
+		{Name: "Production", HumanID: "blue-game-prod", Type: portalapi.EnvironmentTypeProduction, StackDomain: "games.example.com", HostingType: portalapi.HostingTypeSelfHosted},
+	}
+	chartVersion := version.Must(version.NewVersion("1.0.0"))
+	sdkMetadata := &metaproj.MetaplayVersionMetadata{
+		DefaultDotnetRuntimeVersion:  "8.0",
+		DefaultServerChartVersion:    chartVersion,
+		DefaultBotClientChartVersion: chartVersion,
+	}
+	initYAML, _, err := metaproj.RenderProjectConfigYAML(sdkMetadata, "Unity", "MetaplaySDK", "Shared", "Backend", &portalapi.ProjectInfo{HumanID: "blue-game"}, envs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := updateEnvironmentsInYAML(t, initYAML, envs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != initYAML {
+		t.Fatalf("update changed the file written by init.\n--- init:\n%s\n--- after update:\n%s", initYAML, got)
 	}
 }

@@ -1,0 +1,39 @@
+[
+  {
+    "Id": "Dev tough-falcons",
+    "DisplayName": null,
+    "Description": "mine",
+    "DoNotBuildForDevices": true,
+    "ConnectionEndpointConfig": {
+      "ServerHost": "old.example",
+      "ServerPort": 1,
+      "ServerPortForWebSocket": 0,
+      "EnableTls": false,
+      "CdnBaseUrl": "",
+      "PublicWebApiUrl": null,
+      "CommitIdCheckRule": "Strict",
+      "BackupGateways": [],
+      "IsOfflineMode": false
+    },
+    "ClientLoggingConfig": {
+      "LogLevel": "Debug",
+      "LogLevelOverrides": []
+    },
+    "ClientGameConfigBuildApiConfig": {
+      "AdminApiBaseUrl": "",
+      "GameConfigPublishPolicy": "NotAllowed",
+      "AdminApiAuthenticationTokenProvider": "None",
+      "AdminApiCredentialsPath": "",
+      "AdminApiUseOpenIdConnectIdToken": false,
+      "AdminApiOAuth2Settings": {
+        "ClientId": "",
+        "ClientSecret": "",
+        "AuthorizationEndpoint": "",
+        "TokenEndpoint": "",
+        "Audience": "",
+        "LocalCallbackUrls": [],
+        "UseStateParameter": false
+      }
+    }
+  }
+]

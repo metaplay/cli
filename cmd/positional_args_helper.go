@@ -19,13 +19,29 @@ type PositionalArgSpec struct {
 	ValuePtr    *string // Pointer to the parsed value. \todo support more types?
 }
 
+type PositionalArgListSpec struct {
+	Name        string    // Name of the argument (eg, ID)
+	Description string    // Description of the argument
+	ValuesPtr   *[]string // Pointer to the parsed values
+}
+
 type PositionalArgs struct {
-	Specs                []PositionalArgSpec // Array of arguments for the command
-	ExtraArgsPtr         *[]string           // Pointer to extra args (if specified)
-	ExtraArgsDescription string              // Description of extra args (if any)
+	Specs                []PositionalArgSpec    // Array of arguments for the command
+	RepeatedArg          *PositionalArgListSpec // Last argument, taking one or more values (if specified)
+	ExtraArgsPtr         *[]string              // Pointer to extra args (if specified)
+	ExtraArgsDescription string                 // Description of extra args (if any)
+}
+
+// panicIfRepeatedArg panics if a repeated argument is already specified: it takes all the
+// remaining arguments, so it must be the last one.
+func (args *PositionalArgs) panicIfRepeatedArg(name string) {
+	if args.RepeatedArg != nil {
+		log.Panic().Msgf("Argument '%s' specified after the repeated argument '%s'", name, args.RepeatedArg.Name)
+	}
 }
 
 func (args *PositionalArgs) AddStringArgument(valuePtr *string, name string, description string) {
+	args.panicIfRepeatedArg(name)
 	// \todo check that no optionals are specified
 	// Append to arg specs array.
 	argSpec := PositionalArgSpec{
@@ -38,6 +54,7 @@ func (args *PositionalArgs) AddStringArgument(valuePtr *string, name string, des
 }
 
 func (args *PositionalArgs) AddStringArgumentOpt(valuePtr *string, name string, description string) {
+	args.panicIfRepeatedArg(name)
 	// Append to arg specs array.
 	argSpec := PositionalArgSpec{
 		Name:        name,
@@ -52,13 +69,27 @@ func (args *PositionalArgs) SetExtraArgs(extraArgsPtr *[]string, description str
 	if args.ExtraArgsPtr != nil {
 		log.Panic().Msgf("Duplicate extra args specified: '%s'", description)
 	}
+	args.panicIfRepeatedArg("EXTRA_ARGS")
 
 	args.ExtraArgsPtr = extraArgsPtr
 	args.ExtraArgsDescription = description
 }
 
+// AddRepeatedStringArgument adds the last argument, which takes one or more values, eg,
+// 'ID [ID ...]'.
+func (args *PositionalArgs) AddRepeatedStringArgument(valuesPtr *[]string, name string, description string) {
+	if args.RepeatedArg != nil || args.ExtraArgsPtr != nil {
+		log.Panic().Msgf("Repeated argument '%s' specified with another repeated argument or extra args", name)
+	}
+	args.RepeatedArg = &PositionalArgListSpec{
+		Name:        name,
+		Description: description,
+		ValuesPtr:   valuesPtr,
+	}
+}
+
 func (args *PositionalArgs) GetHelpText() string {
-	if len(args.Specs) == 0 && args.ExtraArgsPtr == nil {
+	if len(args.Specs) == 0 && args.RepeatedArg == nil && args.ExtraArgsPtr == nil {
 		return "No positional arguments are required for this command."
 	}
 
@@ -71,6 +102,10 @@ func (args *PositionalArgs) GetHelpText() string {
 			optionalText = " (optional)"
 		}
 		lines = append(lines, fmt.Sprintf("  - %s%s -- %s", spec.Name, optionalText, spec.Description))
+	}
+
+	if args.RepeatedArg != nil {
+		lines = append(lines, fmt.Sprintf("  - %s [%s ...] -- %s", args.RepeatedArg.Name, args.RepeatedArg.Name, args.RepeatedArg.Description))
 	}
 
 	// Handle extra arguments if they are allowed
@@ -110,6 +145,15 @@ func (args *PositionalArgs) ParseCommandLine(argv []string, argsLenAtDash int) e
 					WithDetails(argSpec.Description)
 			}
 		}
+	}
+
+	if args.RepeatedArg != nil {
+		if len(words) <= srcNdx {
+			return clierrors.NewUsageErrorf("Missing required argument: %s", args.RepeatedArg.Name).
+				WithDetails(args.RepeatedArg.Description)
+		}
+		*args.RepeatedArg.ValuesPtr = words[srcNdx:]
+		srcNdx = len(words)
 	}
 
 	// Refuse words that no positional argument takes.

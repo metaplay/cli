@@ -46,6 +46,8 @@ func TestCLIRequestContract(t *testing.T) {
 			func(c *Client) (any, error) { return c.FetchUserOrgsAndProjects() }},
 		{"listProjectEnvironments", "GET", "/projects/{projectId}/environments", []parameter{{"path", "projectId", true, project}},
 			func(c *Client) (any, error) { return c.FetchProjectEnvironments(project) }},
+		{"listProjectClientConfigs", "GET", "/projects/{projectId}/client-configs", []parameter{{"path", "projectId", true, project}},
+			func(c *Client) (any, error) { return c.ListProjectClientConfigs(project) }},
 		{"listEnvironments", "GET", "/environments", environments(""),
 			func(c *Client) (any, error) { return c.FetchEnvironmentsByHumanID(environment, "") }},
 		{"listEnvironments", "GET", "/environments", environments(stack),

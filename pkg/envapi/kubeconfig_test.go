@@ -44,6 +44,10 @@ func newFakeStackAPI(t *testing.T) *fakeStackAPI {
 	t.Helper()
 	fake := &fakeStackAPI{}
 	fake.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/stackapi/tenant/v1/"+kubeconfigEnvironment+"/capabilities" {
+			http.NotFound(w, r)
+			return
+		}
 		fake.mu.Lock()
 		fake.requests = append(fake.requests, r.Method+" "+r.URL.RequestURI())
 		kubeconfig, authority := fake.kubeconfig, fake.clusterAuthority
@@ -158,15 +162,15 @@ func TestGetKubeConfigWithExecCredential_IsUnchangedWhereTheStackServesNoProxy(t
 				t.Errorf("emitted kubeconfig:\n%s\nwant:\n%s", kubeconfig, want)
 			}
 			if asked := stack.asked(); len(asked) != 1 {
-				t.Errorf("asked StackAPI %d times, want once: %v", len(asked), asked)
+				t.Errorf("requested credentials %d times, want once: %v", len(asked), asked)
 			}
 		})
 	}
 }
 
 // A stack serving the Kubernetes API proxy answers a kubeconfig request with
-// one naming StackAPI, and that is how the CLI tells: no capability to ask
-// for, and no second request. The dynamic kubeconfig then names the same
+// one naming StackAPI, and that is how the CLI tells: no proxy capability to ask
+// for, and no second credential request. The dynamic kubeconfig then names the same
 // server, and its plugin answers with the CLI's own access token, which the
 // proxy takes.
 func TestGetKubeConfigWithExecCredential_PointsAtTheProxyWhereTheStackServesOne(t *testing.T) {
@@ -189,7 +193,7 @@ func TestGetKubeConfigWithExecCredential_PointsAtTheProxyWhereTheStackServesOne(
 		t.Errorf("the dynamic kubeconfig carries the credential the stack's kubeconfig did:\n%s", kubeconfig)
 	}
 	if asked := stack.asked(); len(asked) != 1 {
-		t.Errorf("asked StackAPI %d times, want once: %v", len(asked), asked)
+		t.Errorf("requested credentials %d times, want once: %v", len(asked), asked)
 	}
 }
 

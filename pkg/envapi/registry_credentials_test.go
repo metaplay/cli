@@ -25,6 +25,17 @@ import (
 
 func testEnvironment(t *testing.T, handler http.Handler) *TargetEnvironment {
 	t.Helper()
+	return credentialTestEnvironment(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tenant/v1/lovely-wombats-build-nimbly/capabilities" {
+			http.NotFound(w, r)
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}))
+}
+
+func credentialTestEnvironment(t *testing.T, handler http.Handler) *TargetEnvironment {
+	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 

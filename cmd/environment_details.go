@@ -6,7 +6,6 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -58,22 +57,15 @@ func readEnvironmentDetails(ctx context.Context, tokens *auth.TokenSet, env *por
 	// discard a successful portal observation or wait indefinitely.
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	client := target.StackApiClient.Resty.SetRetryCount(0).SetRedirectPolicy(resty.NoRedirectPolicy())
-	response, err := client.R().SetContext(ctx).Get("/v0/deployments/" + target.HumanID)
-	if err != nil {
-		return unavailable
-	}
-	switch response.StatusCode() {
+	target.StackApiClient.Resty.SetRetryCount(0).SetRedirectPolicy(resty.NoRedirectPolicy())
+	d, status := target.InspectDeployment(ctx)
+	switch status {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return &environmentDetailsOutput{Reason: "restricted"}
 	case http.StatusOK:
-		var result struct {
-			Deployment *envapi.Deployment `json:"deployment"`
-		}
-		if json.Unmarshal(response.Body(), &result) != nil || result.Deployment == nil {
+		if d == nil {
 			return unavailable
 		}
-		d := result.Deployment
 		if d.AdminHostname == "" && d.ServerHostname == "" && d.KubernetesNamespace == "" && d.AwsRegion == "" && d.MetaplayInfraVersion == "" && len(d.ServerPorts) == 0 {
 			return unavailable
 		}

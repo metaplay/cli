@@ -35,50 +35,71 @@ func isDirectory(path string) bool {
 	return fileInfo.IsDir()
 }
 
+// Directories that never hold a Unity project of the game: build output, caches and dependencies.
+var unityProjectSearchSkipDirs = map[string]bool{"Library": true, "Temp": true, "Logs": true, "obj": true, "bin": true, "node_modules": true}
+
 // Find a Unity project within the specified root path. Returns the path relative to rootPath.
-// Hidden directories (starting with a dot) are skipped.
+// The search skips what findUnityProjectPaths skips.
 func findUnityProjectPath(rootPath string) (string, error) {
-	var foundPath string
+	found, err := findUnityProjectPaths(rootPath, 1, nil)
+	if err != nil {
+		return "", err
+	}
+	if len(found) == 0 {
+		return "", fmt.Errorf("unable to find Unity project directory within %d levels of %s", unityProjectSearchMaxDepth, rootPath)
+	}
+	return found[0], nil
+}
+
+// unityProjectSearchMaxDepth is how many directory levels below the root a Unity project is looked for. It keeps
+// the search fast in a large repository.
+const unityProjectSearchMaxDepth = 5
+
+// findUnityProjectPaths finds the Unity projects within rootPath, at most limit of them (0 for all), in walk
+// order. Returns paths relative to rootPath. Hidden directories, build output and the directories below rootPath
+// that skipDir (when given) accepts are skipped, and so is everything inside a Unity project and everything more
+// than unityProjectSearchMaxDepth levels below rootPath.
+func findUnityProjectPaths(rootPath string, limit int, skipDir func(path string) bool) ([]string, error) {
+	var found []string
 	err := filepath.WalkDir(rootPath, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
+			// A directory that cannot be read holds no project the command could write to anyway.
+			if path != rootPath && entry != nil && entry.IsDir() {
+				return filepath.SkipDir
+			}
 			return err
 		}
-
-		// Skip non-directories.
 		if !entry.IsDir() {
 			return nil
 		}
-
-		// Skip dot directories (eg, .git).
-		if strings.HasPrefix(entry.Name(), ".") {
-			// log.Debug().Msgf("Skip directory: %s", path)
+		if path != rootPath && (strings.HasPrefix(entry.Name(), ".") || unityProjectSearchSkipDirs[entry.Name()]) {
+			return filepath.SkipDir
+		}
+		if path != rootPath && skipDir != nil && skipDir(path) {
 			return filepath.SkipDir
 		}
 
-		// Resolve relative path.
 		relPath, err := filepath.Rel(rootPath, path)
 		if err != nil {
 			return fmt.Errorf("failed to resolve path to %s (from %s): %w", path, rootPath, err)
 		}
-
-		// If it's a valid Unity project directory, bail out.
+		// Unity projects do not nest, so nothing inside one needs walking.
 		if validateUnityProjectPath(rootPath, relPath) == nil {
-			foundPath = relPath
-			return filepath.SkipAll
+			found = append(found, relPath)
+			if limit > 0 && len(found) >= limit {
+				return filepath.SkipAll
+			}
+			return filepath.SkipDir
 		}
-
+		if relPath != "." && strings.Count(relPath, string(filepath.Separator))+1 >= unityProjectSearchMaxDepth {
+			return filepath.SkipDir
+		}
 		return nil
 	})
-
 	if err != nil {
-		return "", fmt.Errorf("failed to scan sub-directory: %w", err)
+		return nil, fmt.Errorf("failed to scan sub-directory: %w", err)
 	}
-
-	if foundPath == "" {
-		return "", fmt.Errorf("unable to find Unity project directory within %s", rootPath)
-	}
-
-	return foundPath, nil
+	return found, nil
 }
 
 // Check that the provided Unity project directory is valid (relative to the project root).

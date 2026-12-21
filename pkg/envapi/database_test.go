@@ -33,17 +33,19 @@ func newTestTargetEnvironment(baseURL string) *TargetEnvironment {
 
 // recordingHandler records the request received and returns the configured response.
 type recordingHandler struct {
-	method     string
-	path       string
-	rawQuery   string
-	body       []byte
-	statusCode int
-	response   string
+	method      string
+	contentType string
+	path        string
+	rawQuery    string
+	body        []byte
+	statusCode  int
+	response    string
 }
 
 func (h *recordingHandler) handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.method = r.Method
+		h.contentType = r.Header.Get("Content-Type")
 		h.path = r.URL.Path
 		h.rawQuery = r.URL.RawQuery
 		body, _ := io.ReadAll(r.Body)
@@ -308,6 +310,9 @@ func TestCreateDatabaseSnapshot_SendsBody(t *testing.T) {
 	op, err := newTestTargetEnvironment(server.URL).CreateDatabaseSnapshot(req)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+	if h.contentType != "application/json" {
+		t.Errorf("expected JSON content type, got %q", h.contentType)
 	}
 	if h.method != http.MethodPost {
 		t.Errorf("expected POST, got %s", h.method)
@@ -583,5 +588,22 @@ func TestOperationStartingRequests_AreRetriedAfter429(t *testing.T) {
 	}
 	if got := requests.Load(); got != 2 {
 		t.Fatalf("expected 2 requests, got %d", got)
+	}
+}
+
+func TestDatabaseCapabilitiesPreservesPrefixAndUsesOneUserRequest(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != "GET" || r.URL.RequestURI() != "/custom/tenant/v1/test-env/databases/capabilities" || r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Errorf("unexpected request %s %s or missing credential", r.Method, r.URL.RequestURI())
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"shards":[],"future":true}`)
+	}))
+	defer server.Close()
+	result, err := newTestTargetEnvironment(server.URL + "/custom").GetDatabaseCapabilities()
+	if err != nil || result.Shards == nil || calls.Load() != 1 {
+		t.Fatalf("expected one successful read, calls=%d, error=%v", calls.Load(), err)
 	}
 }

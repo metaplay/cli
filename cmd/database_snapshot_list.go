@@ -60,13 +60,13 @@ func init() {
 
 	cmd.Flags().StringVarP(&o.flagType, "type", "t", "", "Filter by snapshot type: manual, automated, or backup")
 	cmd.Flags().IntVar(&o.flagLimit, "limit", 0, "Maximum snapshots per shard (0 = no limit)")
-	cmd.Flags().StringVarP(&o.flagFormat, "format", "f", databaseFormatText, "Output format (text or json)")
+	cmd.Flags().StringVarP(&o.flagFormat, "format", "f", formatText, "Output format (text or json)")
 
 	databaseCmd.AddCommand(cmd)
 }
 
 func (o *databaseSnapshotListOpts) Prepare(cmd *cobra.Command, args []string) error {
-	if err := validateDatabaseFormat(o.flagFormat); err != nil {
+	if err := validateFormat(o.flagFormat); err != nil {
 		return err
 	}
 	switch o.flagType {
@@ -102,8 +102,8 @@ func (o *databaseSnapshotListOpts) Run(cmd *cobra.Command) error {
 		return mapDatabaseHTTPError(err, "list snapshots")
 	}
 
-	if o.flagFormat == databaseFormatJSON {
-		return printDatabaseJSON(resp)
+	if o.flagFormat == formatJSON {
+		return printJSON(resp)
 	}
 
 	if len(resp.Snapshots) == 0 {
@@ -131,7 +131,7 @@ func renderSnapshotTable(snapshots []envapi.DatabaseSnapshot) {
 			s.Identifier,
 			s.Type,
 			fmt.Sprintf("%d", s.ShardIndex),
-			formatDatabaseTime(s.CreatedAt),
+			formatTime(s.CreatedAt),
 			formatDatabaseAge(s.CreatedAt),
 			s.Status,
 			s.Name,

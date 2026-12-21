@@ -4,9 +4,11 @@
 
 package envapi
 
-// \todo Copy-pasted from StackAPI
+import "encoding/json"
 
-// Kubernetes secret `metaplay-deployment` field 'deployment'.
+// DeploymentSecret is the environment's `metaplay-deployment` Secret, as the
+// stack serves it. `metaplay get environment-info --format=json` prints all of
+// it, so a field removed here disappears from that command's output.
 type DeploymentSecret struct {
 	Deployment    Deployment    `json:"deployment"`
 	Format        string        `json:"format"`
@@ -33,6 +35,9 @@ type Deployment struct {
 	ServerHostname           string `json:"server_hostname"`
 	ServerPorts              []int  `json:"server_ports"`
 	ServerTLSCert            string `json:"server_tls_cert"`
+	// ServerTLS reports whether the game server serves TLS. Stacks without the
+	// flag report it through ServerTLSCert instead.
+	ServerTLS bool `json:"server_tls"`
 
 	// Where the environment hosts web clients: the URL they are served at, and
 	// the bucket and key prefix behind it. Only stacks that host web clients
@@ -47,13 +52,19 @@ type Deployment struct {
 	// yet served by any stack, under names as proposed to the infra team.
 	ServerWebSocketPorts []int  `json:"server_websocket_ports,omitempty"`
 	PublicWebApiURL      string `json:"public_web_api_url,omitempty"`
+}
 
-	// Deprecated fields -- still included in the response but should not be used!
-	// MetaplayRequiredSdkVersion     string   `json:"metaplay_required_sdk_version"`
-	// MetaplaySupportedChartVersions []string `json:"metaplay_supported_chart_versions"`
-	// TenantEnvironment              string   `json:"tenant_environment"`
-	// TenantOrganization             string   `json:"tenant_organization"`
-	// TenantProject                  string   `json:"tenant_project"`
+// UnmarshalJSON derives ServerTLS for stacks that report only ServerTLSCert.
+func (d *Deployment) UnmarshalJSON(data []byte) error {
+	type fields Deployment
+	if err := json.Unmarshal(data, (*fields)(d)); err != nil {
+		return err
+	}
+	if d.ServerPorts == nil {
+		d.ServerPorts = []int{}
+	}
+	d.ServerTLS = d.ServerTLS || d.ServerTLSCert != ""
+	return nil
 }
 
 type OAuth2Client struct {

@@ -76,13 +76,13 @@ func init() {
 		Run: runCommand(&o),
 	}
 
-	cmd.Flags().StringVarP(&o.flagFormat, "format", "f", databaseFormatText, "Output format (text or json)")
+	cmd.Flags().StringVarP(&o.flagFormat, "format", "f", formatText, "Output format (text or json)")
 
 	databaseCmd.AddCommand(cmd)
 }
 
 func (o *databaseInfoOpts) Prepare(cmd *cobra.Command, args []string) error {
-	return validateDatabaseFormat(o.flagFormat)
+	return validateFormat(o.flagFormat)
 }
 
 func (o *databaseInfoOpts) Run(cmd *cobra.Command) error {
@@ -144,8 +144,8 @@ func (o *databaseInfoOpts) Run(cmd *cobra.Command) error {
 }
 
 func (o *databaseInfoOpts) render(view databaseInfoView, envName string) error {
-	if o.flagFormat == databaseFormatJSON {
-		return printDatabaseJSON(view)
+	if o.flagFormat == formatJSON {
+		return printJSON(view)
 	}
 
 	if !view.Supported {
@@ -182,9 +182,9 @@ func (o *databaseInfoOpts) render(view databaseInfoView, envName string) error {
 		}
 		if s.RollbackWindow != nil {
 			log.Info().Msgf("      rollback window:    %s %s %s",
-				styles.RenderTechnical(formatDatabaseTime(s.RollbackWindow.EarliestTime)),
+				styles.RenderTechnical(formatTime(s.RollbackWindow.EarliestTime)),
 				styles.RenderMuted("→"),
-				styles.RenderTechnical(formatDatabaseTime(s.RollbackWindow.LatestTime)))
+				styles.RenderTechnical(formatTime(s.RollbackWindow.LatestTime)))
 		}
 	}
 	return nil
