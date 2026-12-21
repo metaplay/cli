@@ -1,5 +1,4 @@
-/pkg/portalapi/cli-api.openapi.json text eol=lf
-/pkg/portalapi/models.gen.go text eol=lf
-/internal/tenantapi/openapi.json text eol=lf
-/internal/tenantapi/bindings.gen.go text eol=lf
-/pkg/environmentconfigs/testdata/*.json text eol=lf
+# Check out every text file with LF on all platforms. Releases are built on Windows, where Git
+# would otherwise convert to CRLF, and the converted files end up in the binaries for all
+# platforms (the embedded skills) and in the release archives (README.md, LICENSE).
+* text=auto eol=lf
