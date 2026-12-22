@@ -8,7 +8,7 @@ The skill itself is a dispatcher — pick the matching sub-skill below for the t
 
 {{subskills}}
 
-`game-logic` and `code-review` are the everyday pair: load `game-logic` when implementing or modifying actions / game configs / entity models, then `code-review` to verify the change against the full rule checklist. The other sub-skills are workflow playbooks for narrower tasks — load whichever fits.
+`game-logic` and `code-review` are the everyday pair: load `game-logic` when implementing or modifying actions / game configs / entity models, then `code-review` to verify the change against the full rule checklist. Do both for every such change, without being asked: the review is part of the implementation, and the change is not done before it. For each SDK feature the change uses, search the docs with `metaplay-docs` first. The other sub-skills are workflow playbooks for narrower tasks — load whichever fits.
 
 For deploy/logs/profiling/secrets work against a *cloud* environment (not local), use the sibling `metaplay-devops` skill instead.
 
