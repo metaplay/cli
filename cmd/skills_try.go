@@ -84,6 +84,7 @@ func (o *skillsTryOpts) Run(cmd *cobra.Command) error {
 	fmt.Println()
 	fmt.Println("  - Before writing or changing game code, load metaplay-develop and the sub-skill that matches the change.")
 	fmt.Println("  - Before using an SDK feature, search the docs for it with metaplay-docs. Search again for each further feature.")
+	fmt.Println("  - Before implementing a feature, read how a sample project implements it. The metaplay-docs search covers the samples.")
 	fmt.Println("  - After changing game logic, review the change with metaplay-develop-code-review before reporting it as done, without being asked.")
 	return nil
 }

@@ -31,6 +31,8 @@ The remote payload is organized into top-level subtrees, each with its own `inde
 
 **Rule: search once per topic, not once per session.** Run a new `search` before each SDK feature you implement or use, and for each SDK error you hit. A game with an inventory, a shop and a leaderboard needs at least three searches. The catalog from an earlier search covers only the question it was asked.
 
+**Rule: read a sample before implementing a feature.** The sample projects under `samples/` are reference implementations. When `search` returns a sample that has the feature, or one close to it, `read` its code before writing your own. If `search` returns none, look with `ripgrep --path samples`.
+
 1. `search` — first call for every topic.
 2. `read` — open specific files `search` pointed at, or a per-subtree `index.md` to explore further.
 3. `ripgrep` — hunt symbols, class references, or literal/regex matches. Scope aggressively with `--type cs` / `--type md` / `--path MetaplaySDK/Backend`; the payload is large.
