@@ -5,7 +5,10 @@
 package cmd
 
 import (
+	"bytes"
+	"context"
 	"errors"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,9 +17,14 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	clierrors "github.com/metaplay/cli/internal/errors"
 	"github.com/metaplay/cli/pkg/auth"
+	"github.com/metaplay/cli/pkg/llmdocsclient"
+	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
 
@@ -512,6 +520,72 @@ func TestLLMDocsRipgrepGlobFlag(t *testing.T) {
 			newLLMDocsTestCmd(t, o.registerFlags, tc.argv)
 			if !slices.Equal(o.flagGlobs, tc.want) {
 				t.Errorf("globs = %q, want %q", o.flagGlobs, tc.want)
+			}
+		})
+	}
+}
+
+// noticeDocsServer sends a notice when the request has an SDK version, and has no
+// missing.md.
+type noticeDocsServer struct {
+	llmdocsclient.UnimplementedDocsServiceServer
+}
+
+func (noticeDocsServer) ReadFile(ctx context.Context, req *llmdocsclient.ReadFileRequest) (*llmdocsclient.ReadFileResponse, error) {
+	if req.GetMetadata().GetSdkVersion() != "" {
+		if err := grpc.SetHeader(ctx, metadata.Pairs(llmDocsVersionNoticeHeader, "test notice")); err != nil {
+			return nil, err
+		}
+	}
+	if req.GetPath() == "missing.md" {
+		return nil, status.Error(codes.NotFound, "file not found")
+	}
+	return &llmdocsclient.ReadFileResponse{Content: "content"}, nil
+}
+
+func TestPrintLLMDocsVersionNotice(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	server := grpc.NewServer()
+	llmdocsclient.RegisterDocsServiceServer(server, noticeDocsServer{})
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+
+	client, err := llmdocsclient.NewClient(listener.Addr().String(),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithUnaryInterceptor(printLLMDocsVersionNotice))
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+
+	previous := stderrLogger
+	t.Cleanup(func() { stderrLogger = previous })
+
+	tests := []struct {
+		name, sdkVersion, path string
+		wantCode               codes.Code
+		wantNotice             bool
+	}{
+		{"no notice", "", "index.md", codes.OK, false},
+		{"notice", "2.0.0", "index.md", codes.OK, true},
+		{"notice on a failed call", "2.0.0", "missing.md", codes.NotFound, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			stderrLogger = zerolog.New(&stderr)
+			_, err := client.ReadFile(t.Context(), &llmdocsclient.ReadFileRequest{
+				Metadata: &llmdocsclient.RequestMetadata{SdkVersion: &tc.sdkVersion},
+				Path:     tc.path,
+			})
+			if status.Code(err) != tc.wantCode {
+				t.Fatalf("ReadFile error = %v, want code %v", err, tc.wantCode)
+			}
+			if got := strings.Contains(stderr.String(), "test notice"); got != tc.wantNotice {
+				t.Errorf("stderr = %q, want notice: %v", stderr.String(), tc.wantNotice)
 			}
 		})
 	}

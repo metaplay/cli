@@ -25,6 +25,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
 
@@ -125,6 +126,7 @@ func newLLMDocsClient() (*llmDocsClient, *llmdocsclient.RequestMetadata, error) 
 	dialOpts := []grpc.DialOption{
 		grpc.WithUserAgent(fmt.Sprintf("MetaplayCLI/%s", version.AppVersion)),
 		grpc.WithPerRPCCredentials(bearerCredentials{token: accessToken, requireTLS: !useInsecure}),
+		grpc.WithUnaryInterceptor(printLLMDocsVersionNotice),
 	}
 	if useInsecure {
 		dialOpts = append(dialOpts, grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -148,6 +150,20 @@ func newLLMDocsClient() (*llmDocsClient, *llmdocsclient.RequestMetadata, error) 
 			WithSuggestion("Set METAPLAYCLI_LLM_DOCS_ADDR to override the gRPC target; loopback targets use plaintext automatically")
 	}
 	return &llmDocsClient{Client: client, target: target}, reqMeta, nil
+}
+
+// llmDocsVersionNoticeHeader is a response header with a notice from the service.
+const llmDocsVersionNoticeHeader = "x-sdk-version-notice"
+
+// printLLMDocsVersionNotice is a client interceptor that prints the service's
+// notice, if any, to stderr. For internal development use.
+func printLLMDocsVersionNotice(ctx context.Context, method string, req, reply any, conn *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+	var header metadata.MD
+	err := invoker(ctx, method, req, reply, conn, append(opts, grpc.Header(&header))...)
+	for _, notice := range header.Get(llmDocsVersionNoticeHeader) {
+		stderrLogger.Warn().Msgf("%s", styles.RenderWarning("llm-docs: "+notice))
+	}
+	return err
 }
 
 type llmDocsClient struct {
