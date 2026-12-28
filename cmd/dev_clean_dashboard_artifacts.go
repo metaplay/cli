@@ -5,8 +5,6 @@
 package cmd
 
 import (
-	"path/filepath"
-
 	"github.com/metaplay/cli/pkg/metaproj"
 
 	"github.com/spf13/cobra"
@@ -29,7 +27,15 @@ func init() {
 		Run:     runCommand(&o),
 		Long: renderLong(&o, `
 			Debug command to clean cached build artifacts used by the LiveOps Dashboard build process.
-			Removes the 'node_modules/' directories found in the project and SDK, and 'Backend/Dashboard/dist/'.
+
+			Removes the following:
+			- 'node_modules/' in the project root and the project's dashboard directory, and all of them under
+			  the SDK's 'Frontend/'.
+			- All 'dist/' directories under the SDK's 'Frontend/' and the project's dashboard directory, except
+			  those inside a 'node_modules/' that is kept.
+
+			Other 'dist/' directories in the project and SDK are kept, and so are those reached through a
+			symbolic link. A 'dist' that is itself a link is removed without touching what it points to.
 
 			You can try running this command if you run into otherwise unexplained errors during
 			'metaplay build dashboard' or 'metaplay dev dashboard' that might be caused by out-of-sync dependencies.
@@ -53,15 +59,11 @@ func (o *devCleanDashboardArtifactsOpts) Run(cmd *cobra.Command) error {
 		return metaproj.NeedsSdkSourcesError()
 	}
 
-	// Resolve project dashboard, project root and sdk root paths.
+	// Resolve project dashboard and sdk root paths.
 	dashboardPath := project.GetDashboardDir()
-	projectRootPath, err := filepath.Abs(project.RelativeDir)
-	if err != nil {
-		return err
-	}
 	sdkPath := project.GetSdkRootDir()
 
-	_ = cleanTemporaryDashboardFiles(projectRootPath, sdkPath, dashboardPath)
+	_ = cleanTemporaryDashboardFiles(project.RelativeDir, sdkPath, dashboardPath)
 
 	return nil
 }
