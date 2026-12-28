@@ -36,8 +36,8 @@ func init() {
 			- All 'dist/' directories under the SDK's 'Frontend/' and the project's dashboard directory, except
 			  those inside a 'node_modules/' that is kept.
 
-			Other 'dist/' directories in the project and SDK are kept. Symbolic links are not followed: a 'dist'
-			that is a link is removed without touching what it points to.
+			Other 'dist/' directories in the project and SDK are kept, and so are those reached through a
+			symbolic link. A 'dist' that is itself a link is removed without touching what it points to.
 
 			You can try running this command if you run into otherwise unexplained errors during
 			'metaplay build dashboard' or 'metaplay dev dashboard' that might be caused by out-of-sync dependencies.
