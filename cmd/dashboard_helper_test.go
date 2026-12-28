@@ -197,6 +197,58 @@ func TestCleanTemporaryDashboardFiles_LinkedFolders(t *testing.T) {
 	}
 }
 
+// The paths are relative to the working directory. That or the project itself can be reached through a link.
+func TestCleanTemporaryDashboardFiles_RelativePaths(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symbolic links on Windows needs a privilege")
+	}
+	const top, project, server, other = "real/dist", "real/Game/dist", "real/Game/Backend/dist", "real/Other/dist"
+	const aliasTop, aliasOther = "alias/dist", "alias/Other/dist"
+	for _, tc := range []struct {
+		name, linkTarget, cwd, projectDir, dashboard string
+		removed                                      []string
+	}{
+		{"dashboard is the project", "real/Game", "link", ".", ".", []string{project}},
+		{"dashboard is the project, from a subfolder", "real/Game", "link/Backend", "..", ".", []string{project}},
+		{"dashboard is above the project", "real/Game", "link", ".", "..", []string{top}},
+		{"dashboard is above the project, link above", "real", "link/Game", ".", "..", []string{top}},
+		{"dashboard is above a link to the project", "real/Game", ".", "alias/Game", "..", []string{aliasTop}},
+		{"dashboard is above a link to the project, from there", "real/Game", "alias", "Game", "..", []string{aliasTop}},
+		{"dashboard is above a link to the project, from beside it", "real/Game", "alias/Other", "../Game", "..", []string{aliasTop}},
+		{"dashboard is two folders above a link to the project", "real/Game", "alias/Other", "../Game", "../..", nil},
+		{"dashboard is the linked project", "real/Game", ".", "alias/Game", ".", []string{project}},
+		{"dashboard is in the project", "real/Game", "link/Backend", "..", "Backend", []string{server}},
+		{"dashboard is beside the project", "real/Game", "link", ".", "../Other", []string{other}},
+		{"dashboard is beside the project and a link", "real/Game", "link", ".", "../LinkedOther", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			sdk := filepath.Join(root, "sdk", "MetaplaySDK")
+			all := []string{top, project, server, other, aliasTop, aliasOther, "real/Game/Assets/dist"}
+			for _, name := range all {
+				writeFiles(t, root, name+"/file")
+			}
+			writeFiles(t, root, "sdk/MetaplaySDK/Frontend/Core/index.ts")
+			for link, target := range map[string]string{"link": tc.linkTarget, "alias/Game": "real/Game", "real/LinkedOther": "real/Other"} {
+				if err := os.Symlink(filepath.Join(root, target), filepath.Join(root, link)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Chdir(filepath.Join(root, tc.cwd))
+
+			if err := cleanTemporaryDashboardFiles(tc.projectDir, sdk, filepath.Join(tc.projectDir, tc.dashboard)); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range all {
+				_, err := os.Lstat(filepath.Join(root, name))
+				if want := slices.Contains(tc.removed, name); os.IsNotExist(err) != want {
+					t.Errorf("%s: removed = %v, want %v", name, !want, want)
+				}
+			}
+		})
+	}
+}
+
 // A folder that cannot be read is skipped, and a dashboard folder that does not exist is not an error.
 func TestCleanTemporaryDashboardFiles_UnreadableFolder(t *testing.T) {
 	root := t.TempDir()

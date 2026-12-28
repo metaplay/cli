@@ -151,6 +151,7 @@ func checkDashboardToolVersions(ctx context.Context, project *metaproj.MetaplayP
 
 // Cleans dashboard build artifacts: node_modules from the project root, MetaplaySDK/Frontend and the project dashboard folder, and the dist folders under the latter two.
 // The rest of the project is not searched for dist folders, as those can hold files that are not build output.
+// The paths are the project's own ones: absolute or relative to the working directory, with the SDK and dashboard paths joined to the project root path if they are relative.
 func cleanTemporaryDashboardFiles(projectRootPath string, sdkPath string, dashboardPath string) error {
 	log.Info().Msg("Cleaning up dashboard build artifacts...")
 	// Collect all folders to delete
@@ -181,7 +182,7 @@ func cleanTemporaryDashboardFiles(projectRootPath string, sdkPath string, dashbo
 	for _, root := range []string{filepath.Join(sdkPath, "Frontend"), dashboardPath} {
 		if link := findLinkOnPath(projectRootPath, root); link != "" {
 			log.Warn().Msgf("Not removing dist folders in %s, as %s is a link", root, link)
-		} else if containsFolder(root, projectRootPath) || containsFolder(root, sdkPath) {
+		} else if mayContainFolder(root, projectRootPath) || mayContainFolder(root, sdkPath) {
 			log.Warn().Msgf("Only removing the top-level dist of %s, as the project or the SDK is inside it", root)
 			foldersToDelete = append(foldersToDelete, filepath.Join(root, "dist"))
 		} else {
@@ -209,19 +210,44 @@ func cleanTemporaryDashboardFiles(projectRootPath string, sdkPath string, dashbo
 	return nil
 }
 
-// Returns whether parent is folder or one of the folders above it, with links resolved.
-func containsFolder(parent string, folder string) bool {
-	resolve := func(path string) string {
-		if resolved, err := filepath.EvalSymlinks(path); err == nil {
-			path = resolved
-		}
-		if absolute, err := filepath.Abs(path); err == nil {
-			path = absolute
-		}
-		return path
+// Returns whether parent is folder or one of the folders above it, or that cannot be determined. If folder is a
+// link, that covers both the folders above the link and those above its target.
+func mayContainFolder(parent string, folder string) bool {
+	// By path, for the folders above a link.
+	absoluteParent, err := filepath.Abs(parent)
+	if err != nil {
+		return true
 	}
-	relative, err := filepath.Rel(resolve(parent), resolve(folder))
-	return err == nil && filepath.IsLocal(relative)
+	absoluteFolder, err := filepath.Abs(folder)
+	if err != nil {
+		return true
+	}
+	if relative, err := filepath.Rel(absoluteParent, absoluteFolder); err == nil && filepath.IsLocal(relative) {
+		return true
+	}
+
+	// On disk, for the folders above the target. The working directory can be a link too.
+	parentInfo, err := os.Stat(parent)
+	if err != nil {
+		return !errors.Is(err, fs.ErrNotExist)
+	}
+	info, err := os.Stat(folder)
+	if err != nil {
+		return !errors.Is(err, fs.ErrNotExist)
+	}
+	for !os.SameFile(info, parentInfo) {
+		// Not filepath.Join or filepath.Dir: they remove the '..', which leads elsewhere if folder is a link.
+		folder += string(filepath.Separator) + ".."
+		above, err := os.Stat(folder)
+		if err != nil {
+			return true
+		}
+		if os.SameFile(above, info) {
+			return false // The root of the file system.
+		}
+		info = above
+	}
+	return true
 }
 
 // Returns whether the entry is a symbolic link or a Windows junction, which is reported as irregular.
@@ -230,17 +256,15 @@ func isLink(mode fs.FileMode) bool {
 }
 
 // Returns the first link on the way from base to folder, or an empty string. Links in or above base do not count.
+// Both must be absolute or relative to the working directory.
 func findLinkOnPath(base string, folder string) string {
-	path := folder
-	var parts []string
-	if absolute, err := filepath.Abs(folder); err == nil {
-		if relative, err := filepath.Rel(base, absolute); err == nil {
-			path, parts = base, strings.Split(relative, string(filepath.Separator))
-		}
+	path, parts := filepath.Clean(folder), []string{"."}
+	if relative, err := filepath.Rel(base, folder); err == nil {
+		path, parts = filepath.Clean(base), strings.Split(relative, string(filepath.Separator))
 	}
-	for _, part := range append(parts, ".") {
+	for _, part := range parts {
 		path = filepath.Join(path, part)
-		if part == ".." || path == base {
+		if part == ".." || path == filepath.Clean(base) {
 			continue
 		}
 		if info, err := os.Lstat(path); err == nil && isLink(info.Mode()) {
@@ -251,8 +275,8 @@ func findLinkOnPath(base string, folder string) string {
 }
 
 // Finds the dist folders under root, including links with that name. Links are not followed, and node_modules,
-// .git and the plugin that the SDK ships as a built file are not searched. Folders that cannot be read are
-// skipped with a warning.
+// .git and the plugin that the SDK ships as a built file are not searched. Folders mounted under root are searched
+// like any other. Folders that cannot be read are skipped with a warning.
 func findDistFolders(root string) []string {
 	var folders []string
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {

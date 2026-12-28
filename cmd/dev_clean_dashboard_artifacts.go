@@ -5,8 +5,6 @@
 package cmd
 
 import (
-	"path/filepath"
-
 	"github.com/metaplay/cli/pkg/metaproj"
 
 	"github.com/spf13/cobra"
@@ -61,15 +59,11 @@ func (o *devCleanDashboardArtifactsOpts) Run(cmd *cobra.Command) error {
 		return metaproj.NeedsSdkSourcesError()
 	}
 
-	// Resolve project dashboard, project root and sdk root paths.
+	// Resolve project dashboard and sdk root paths.
 	dashboardPath := project.GetDashboardDir()
-	projectRootPath, err := filepath.Abs(project.RelativeDir)
-	if err != nil {
-		return err
-	}
 	sdkPath := project.GetSdkRootDir()
 
-	_ = cleanTemporaryDashboardFiles(projectRootPath, sdkPath, dashboardPath)
+	_ = cleanTemporaryDashboardFiles(project.RelativeDir, sdkPath, dashboardPath)
 
 	return nil
 }
