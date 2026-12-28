@@ -75,7 +75,7 @@ If `pnpm install` or subsequent builds misbehave:
 metaplay dev clean-dashboard-artifacts
 ```
 
-This clears the Vite/pnpm caches under `Backend/Dashboard/`. Re-run `metaplay build dashboard` or `metaplay dev dashboard` afterward.
+This removes the installed packages (`node_modules/`) and build output (`dist/`) of the project's dashboard and the SDK's `Frontend/`. Re-run `metaplay build dashboard` or `metaplay dev dashboard` afterward.
 
 If the SDK has been updated and dashboard build starts failing, that's usually a peer-dependency drift — `metaplay update sdk` walks the SDK release-notes migration guide for changes that affect the dashboard. See `metaplay-develop-update-sdk`.
 

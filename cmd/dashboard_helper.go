@@ -7,7 +7,9 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -147,10 +149,11 @@ func checkDashboardToolVersions(ctx context.Context, project *metaproj.MetaplayP
 	return nil
 }
 
-// Cleans dashboard build artifacts including node_modules from project root, MetaplaySDK/Frontend and the project dashboard folder, and the dist folder of the project's dashboard.
+// Cleans dashboard build artifacts: node_modules from the project root, MetaplaySDK/Frontend and the project dashboard folder, and the dist folders under the latter two.
+// The rest of the project is not searched for dist folders, as those can hold files that are not build output.
 func cleanTemporaryDashboardFiles(projectRootPath string, sdkPath string, dashboardPath string) error {
 	log.Info().Msg("Cleaning up dashboard build artifacts...")
-	// Collect all node_modules folders to delete
+	// Collect all folders to delete
 	var foldersToDelete []string
 
 	// project root node_modules
@@ -174,10 +177,25 @@ func cleanTemporaryDashboardFiles(projectRootPath string, sdkPath string, dashbo
 	// dashboard node_modules
 	foldersToDelete = append(foldersToDelete, filepath.Join(dashboardPath, "node_modules"))
 
-	// Delete the collected node_modules folders
+	// dist folders of the sdk frontend and the dashboard
+	for _, root := range []string{filepath.Join(sdkPath, "Frontend"), dashboardPath} {
+		if link := findLinkOnPath(projectRootPath, root); link != "" {
+			log.Warn().Msgf("Not removing dist folders in %s, as %s is a link", root, link)
+		} else if containsFolder(root, projectRootPath) || containsFolder(root, sdkPath) {
+			log.Warn().Msgf("Only removing the top-level dist of %s, as the project or the SDK is inside it", root)
+			foldersToDelete = append(foldersToDelete, filepath.Join(root, "dist"))
+		} else {
+			foldersToDelete = append(foldersToDelete, findDistFolders(root)...)
+		}
+	}
+
+	// Delete the collected folders
 	deletedCount := 0
 	for _, folder := range foldersToDelete {
-		log.Info().Msgf("Deleting node_modules folder: %s", folder)
+		if _, err := os.Lstat(folder); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		log.Info().Msgf("Deleting folder: %s", folder)
 		// note: If the folder is a symbolic link, RemoveAll removes the link without deleting the contents.
 		if err := os.RemoveAll(folder); err != nil {
 			log.Warn().Msgf("Failed to delete folder %s: %s", folder, err)
@@ -186,21 +204,75 @@ func cleanTemporaryDashboardFiles(projectRootPath string, sdkPath string, dashbo
 		}
 	}
 
-	// Log the number of deleted folders
-	if deletedCount == 0 {
-		log.Info().Msg("No node_modules folders found")
-	} else {
-		log.Info().Msgf("Deleted %d node_modules folders", deletedCount)
-	}
-
-	// Remove custom dashboard dist/ if it exists.
-	distPath := fmt.Sprintf("%s/dist", dashboardPath)
-	if _, err := os.Stat(distPath); err == nil {
-		log.Info().Msg("Removing existing dist/ directory for a clean build...")
-		if err := os.RemoveAll(distPath); err != nil {
-			return fmt.Errorf("failed to remove existing dist/ directory: %w", err)
-		}
-	}
+	log.Info().Msgf("Deleted %d folders", deletedCount)
 
 	return nil
+}
+
+// Returns whether parent is folder or one of the folders above it, with links resolved.
+func containsFolder(parent string, folder string) bool {
+	resolve := func(path string) string {
+		if resolved, err := filepath.EvalSymlinks(path); err == nil {
+			path = resolved
+		}
+		if absolute, err := filepath.Abs(path); err == nil {
+			path = absolute
+		}
+		return path
+	}
+	relative, err := filepath.Rel(resolve(parent), resolve(folder))
+	return err == nil && filepath.IsLocal(relative)
+}
+
+// Returns whether the entry is a symbolic link or a Windows junction, which is reported as irregular.
+func isLink(mode fs.FileMode) bool {
+	return mode&(fs.ModeSymlink|fs.ModeIrregular) != 0
+}
+
+// Returns the first link on the way from base to folder, or an empty string. Links in or above base do not count.
+func findLinkOnPath(base string, folder string) string {
+	path := folder
+	var parts []string
+	if absolute, err := filepath.Abs(folder); err == nil {
+		if relative, err := filepath.Rel(base, absolute); err == nil {
+			path, parts = base, strings.Split(relative, string(filepath.Separator))
+		}
+	}
+	for _, part := range append(parts, ".") {
+		path = filepath.Join(path, part)
+		if part == ".." || path == base {
+			continue
+		}
+		if info, err := os.Lstat(path); err == nil && isLink(info.Mode()) {
+			return path
+		}
+	}
+	return ""
+}
+
+// Finds the dist folders under root, including links with that name. Links are not followed, and node_modules,
+// .git and the plugin that the SDK ships as a built file are not searched. Folders that cannot be read are
+// skipped with a warning.
+func findDistFolders(root string) []string {
+	var folders []string
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				log.Warn().Msgf("Failed to search for dist folders: %s", err)
+			}
+			return nil
+		}
+		switch name := d.Name(); {
+		case name == "node_modules" || name == ".git" || name == "MetaplayImxLinkSdkJsPlugin":
+		case name == "dist" && path != root && (d.IsDir() || isLink(d.Type())):
+			folders = append(folders, path)
+		default:
+			return nil
+		}
+		if d.IsDir() {
+			return filepath.SkipDir
+		}
+		return nil
+	})
+	return folders
 }

@@ -29,7 +29,15 @@ func init() {
 		Run:     runCommand(&o),
 		Long: renderLong(&o, `
 			Debug command to clean cached build artifacts used by the LiveOps Dashboard build process.
-			Removes the 'node_modules/' directories found in the project and SDK, and 'Backend/Dashboard/dist/'.
+
+			Removes the following:
+			- 'node_modules/' in the project root and the project's dashboard directory, and all of them under
+			  the SDK's 'Frontend/'.
+			- All 'dist/' directories under the SDK's 'Frontend/' and the project's dashboard directory, except
+			  those inside a 'node_modules/' that is kept.
+
+			Other 'dist/' directories in the project and SDK are kept. Symbolic links are not followed: a 'dist'
+			that is a link is removed without touching what it points to.
 
 			You can try running this command if you run into otherwise unexplained errors during
 			'metaplay build dashboard' or 'metaplay dev dashboard' that might be caused by out-of-sync dependencies.
