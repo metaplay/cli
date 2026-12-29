@@ -16,7 +16,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.12.1
 	github.com/containerd/errdefs v1.0.0
 	github.com/creack/pty v1.1.24
-	github.com/creativeprojects/go-selfupdate v1.7.1
+	github.com/creativeprojects/go-selfupdate v1.7.2
 	github.com/dustin/go-humanize v1.1.0
 	github.com/getkin/kin-openapi v0.149.0
 	github.com/go-resty/resty/v2 v2.17.2
