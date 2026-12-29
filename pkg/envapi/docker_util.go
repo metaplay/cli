@@ -249,12 +249,24 @@ func createDockerClientAndPing(ctx context.Context, onWaiting func(message strin
 // LogWaiting reports a WaitForDocker progress message outside a task runner task.
 func LogWaiting(message string) { log.Info().Msg(message) }
 
+// localImageNotFoundError marks the Docker daemon's error for an image that does not exist.
+type localImageNotFoundError struct{ error }
+
+func (e localImageNotFoundError) Unwrap() error { return e.error }
+
+// IsLocalImageNotFound reports whether err is InspectLocalImage's error for a missing image.
+func IsLocalImageNotFound(err error) bool {
+	_, ok := errors.AsType[localImageNotFoundError](err)
+	return ok
+}
+
 // InspectLocalImage inspects a local image with dockerClient. A missing image is reported as
-// "Local image '<name>' not found", with the suggestion to build it.
+// "Local image '<name>' not found", with the suggestion to build it, and IsLocalImageNotFound
+// recognizes the error.
 func InspectLocalImage(ctx context.Context, dockerClient *client.Client, imageName string) (client.ImageInspectResult, error) {
 	result, err := dockerClient.ImageInspect(ctx, imageName)
 	if cerrdefs.IsNotFound(err) {
-		return result, clierrors.Wrapf(err, "Local image '%s' not found", imageName).
+		return result, clierrors.Wrapf(localImageNotFoundError{err}, "Local image '%s' not found", imageName).
 			WithSuggestion("Check the image name, or build the image first with 'metaplay build image'")
 	} else if err != nil {
 		return result, clierrors.Wrapf(err, "Failed to inspect local image '%s'", imageName)

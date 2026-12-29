@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -44,6 +45,7 @@ type deployGameServerOpts struct {
 	flagBuild               bool
 	buildFlags              serverImageBuildFlags
 	helmSetValues           map[string]any // Parsed from extraArgs in Prepare.
+	imageFromList           bool           // argImageNameTag came from the local images listed by Run, not from the user.
 }
 
 // deployTokenValidity is how long the access token taken after a --build must
@@ -219,6 +221,7 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 			o.flagBuild = true
 		} else {
 			o.argImageNameTag = selectedImage.RepoTag
+			o.imageFromList = true
 		}
 	}
 
@@ -234,20 +237,9 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 	}
 
 	if o.argImageNameTag == "latest-local" {
-		// Resolve the local docker images matching project human ID.
-		localImages, err := envapi.ReadLocalDockerImagesByProjectID(cmd.Context(), project.Config.ProjectHumanID)
-		if err != nil {
+		if err := o.resolveLatestLocalImage(cmd.Context(), project.Config.ProjectHumanID); err != nil {
 			return err
 		}
-
-		// If there are no images for this project, error out.
-		if len(localImages) == 0 {
-			return clierrors.Newf("No Docker images matching project '%s' found locally", project.Config.ProjectHumanID).
-				WithSuggestion("Build an image first with 'metaplay build image'")
-		}
-
-		// Use the first entry (they are reverse sorted by creation time).
-		o.argImageNameTag = localImages[0].RepoTag
 	}
 
 	// Resolve image tag and metadata. An image built with --build is resolved after the build.
@@ -255,7 +247,7 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 	var imageTag string
 	var imageInfo *envapi.MetaplayImageInfo
 	if build == nil {
-		imageTag, imageInfo, err = resolveDeployImage(cmd.Context(), o.argImageNameTag, imageRepository)
+		imageTag, imageInfo, err = o.resolveDeployImage(cmd.Context(), imageRepository)
 		if err != nil {
 			return err
 		}
@@ -332,7 +324,7 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 			if err := build.run(cmd.Context()); err != nil {
 				return err
 			}
-			imageTag, imageInfo, err = resolveDeployImage(cmd.Context(), o.argImageNameTag, imageRepository)
+			imageTag, imageInfo, err = o.resolveDeployImage(cmd.Context(), imageRepository)
 			if err != nil {
 				return err
 			}
@@ -551,7 +543,7 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 				return err
 			}
 			_, err = pushDockerImage(cmd.Context(), output, o.argImageNameTag, pushTo)
-			return err
+			return o.explainImageError(err)
 		})
 	}
 
@@ -681,19 +673,52 @@ func (o *deployGameServerOpts) Run(cmd *cobra.Command) error {
 	return nil
 }
 
+// resolveLatestLocalImage sets the image to deploy to the project's most recently built local image.
+func (o *deployGameServerOpts) resolveLatestLocalImage(ctx context.Context, projectHumanID string) error {
+	// Resolve the local docker images matching project human ID.
+	localImages, err := envapi.ReadLocalDockerImagesByProjectID(ctx, projectHumanID)
+	if err != nil {
+		return err
+	}
+
+	// If there are no images for this project, error out.
+	if len(localImages) == 0 {
+		return clierrors.Newf("No Docker images matching project '%s' found locally", projectHumanID).
+			WithSuggestion("Build an image first with 'metaplay build image'")
+	}
+
+	// Use the first entry (they are reverse sorted by creation time).
+	o.argImageNameTag = localImages[0].RepoTag
+	o.imageFromList = true
+	return nil
+}
+
 // resolveDeployImage returns the tag and metadata of the image to deploy: a local
-// image when nameTag includes a name ('mygame:TAG'), otherwise one already in repo.
-func resolveDeployImage(ctx context.Context, nameTag string, repo *envapi.EnvironmentImageRepository) (string, *envapi.MetaplayImageInfo, error) {
+// image when argImageNameTag includes a name ('mygame:TAG'), otherwise one already in repo.
+func (o *deployGameServerOpts) resolveDeployImage(ctx context.Context, repo *envapi.EnvironmentImageRepository) (string, *envapi.MetaplayImageInfo, error) {
+	nameTag := o.argImageNameTag
 	if strings.Contains(nameTag, ":") {
 		imageInfo, err := envapi.ReadLocalDockerImageMetadata(ctx, nameTag)
 		if err != nil {
-			return "", nil, err
+			return "", nil, o.explainImageError(err)
 		}
 		imageTag, err := extractDockerImageTag(nameTag)
 		return imageTag, imageInfo, err
 	}
 	imageInfo, err := repo.FetchImageMetadata(repo.Reference(nameTag))
 	return nameTag, imageInfo, err
+}
+
+// explainImageError returns err, from reading the local image to deploy, with a missing image
+// explained when it came from the list of local images: the user did not type its name, and it was
+// there when listed, which can be minutes ago when the user takes time to choose.
+func (o *deployGameServerOpts) explainImageError(err error) error {
+	if !o.imageFromList || !envapi.IsLocalImageNotFound(err) {
+		return err
+	}
+	// Keep the Docker error as the cause, not the error whose message this one replaces.
+	return clierrors.Wrapf(errors.Unwrap(err), "Local image '%s' was listed, but no longer exists: it was removed or re-tagged in the meantime", o.argImageNameTag).
+		WithSuggestion("Run the command again to select from the images that exist now")
 }
 
 // selectDockerImageInteractively lets the user choose a local image of the
