@@ -493,3 +493,99 @@ func TestRelease33LeavesAnEntryAloneWhenAnEnvironmentWithoutAConfigSharesItsName
 		t.Fatalf("expected the entry to be left alone, got %+v:\n%s", changes, out)
 	}
 }
+
+// backupGatewaysJSON returns the compact JSON of the first entry's BackupGateways.
+func backupGatewaysJSON(t *testing.T, file []byte) string {
+	t.Helper()
+	var entries []struct{ ConnectionEndpointConfig connectionEndpoint }
+	if err := json.Unmarshal(file, &entries); err != nil {
+		t.Fatal(err)
+	}
+	return string(mustMarshal(entries[0].ConnectionEndpointConfig.BackupGateways))
+}
+
+func TestKeepsBackupGatewaysOnOtherHosts(t *testing.T) {
+	const (
+		own      = `{"Id":"","ServerHost":"tough-falcons.p1.example","ServerPort":9340}`
+		own2     = `{"Id":"","ServerHost":"tough-falcons.p1.example","ServerPort":9341}`
+		stale    = `{"Id":"","ServerHost":"Tough-Falcons.P1.example","ServerPort":9999}`
+		other    = `{"Id":"alt","ServerHost":"tough-falcons.other.example","ServerPort":9339}`
+		another  = `{"Id":"","ServerHost":"tough-falcons.another.example","ServerPort":9339,"Extra":1.0}`
+		sameHost = `{"Id":"","ServerHost":"","ServerPort":443}`
+	)
+	env := environment("tough-falcons")
+	env.ServerPorts = []int{9339, 9340, 9341}
+	for _, test := range []struct {
+		name, before, want string
+		// serverHost is the entry's server host before the update, when it is not the environment's.
+		serverHost string
+	}{
+		{name: "null", before: `null`, want: `[` + own + `,` + own2 + `]`},
+		{name: "on other hosts, with a key the CLI does not know", before: `[` + other + `,` + another + `]`, want: `[` + own + `,` + own2 + `,` + other + `,` + another + `]`},
+		// The client tries the gateways in order, so one put ahead of the environment's own must stay there.
+		{name: "ahead of the environment's own", before: `[` + other + `,` + own + `,` + own2 + `]`, want: `[` + other + `,` + own + `,` + own2 + `]`},
+		{name: "between the environment's own", before: `[` + own + `,` + other + `,` + own2 + `]`, want: `[` + own + `,` + other + `,` + own2 + `]`},
+		{name: "after a port the environment no longer has", before: `[` + stale + `,` + other + `]`, want: `[` + own + `,` + own2 + `,` + other + `]`},
+		// A gateway without a host is on the host of the one before it, or on the server host when it is the first.
+		{name: "without a host, after another host", before: `[` + other + `,` + sameHost + `]`, want: `[` + own + `,` + own2 + `,` + other + `,` + sameHost + `]`},
+		{name: "without a host, first", before: `[` + sameHost + `,` + other + `]`, want: `[` + own + `,` + own2 + `,` + other + `]`},
+		// The server host becomes the environment's again, and the gateway is then the only way to the other host.
+		{name: "on the host the server host was changed to", before: `[` + other + `]`, want: `[` + own + `,` + own2 + `,` + other + `]`, serverHost: "tough-falcons.other.example"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			serverHost := env.ServerHost
+			if test.serverHost != "" {
+				serverHost = test.serverHost
+			}
+			file := `[{"Version":2,"Id":"tough-falcons","ConnectionEndpointConfig":{"ServerHost":"` + serverHost + `","BackupGateways":` + test.before + `}}]`
+			out, _, err := Apply([]byte(file), []Environment{env}, current)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := backupGatewaysJSON(t, out); got != test.want {
+				t.Fatalf("got  %s\nwant %s", got, test.want)
+			}
+			again, changes, err := Apply(out, []Environment{env}, current)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if changes[0].Outcome != Unchanged || string(again) != string(out) {
+				t.Fatalf("second run changed the file: %+v", changes)
+			}
+		})
+	}
+}
+
+func TestEverySDKReleaseKeepsBackupGatewaysOnOtherHosts(t *testing.T) {
+	env := environment("tough-falcons")
+	for release := MinSDKRelease; release <= 40; release++ {
+		format := formatFor(t, release)
+		written, _, err := Apply([]byte("[]"), []Environment{env}, format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Add a gateway by hand to the file the command wrote.
+		const list = `"BackupGateways": [`
+		edited := strings.Replace(string(written), list, list+`{"Id":"alt","ServerHost":"tough-falcons.other.example","ServerPort":9339},`, 1)
+		if edited == string(written) {
+			t.Fatalf("release %d: no backup gateways in:\n%s", release, written)
+		}
+		out, changes, err := Apply([]byte(edited), []Environment{env}, format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if changes[0].Outcome != Unchanged || string(out) != edited {
+			t.Errorf("release %d: expected the added gateway to be left alone, got %+v:\n%s", release, changes, out)
+		}
+
+		updated := env
+		updated.CdnBaseURL = "https://moved-assets.p1.example/"
+		out, changes, err = Apply([]byte(edited), []Environment{updated}, format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if changes[0].Outcome != Updated || backupGatewaysJSON(t, out) != backupGatewaysJSON(t, []byte(edited)) {
+			t.Errorf("release %d: expected an update that keeps the gateways, got %+v:\n%s", release, changes, out)
+		}
+	}
+}
