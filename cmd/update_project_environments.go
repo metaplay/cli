@@ -54,6 +54,9 @@ func init() {
 			- An environment with no entry gets a new one, with the environment's human ID as its Id.
 			- An existing entry gets its connection and admin API settings, and its display name, updated.
 			  Its other settings, such as log levels and your game's own fields, are kept.
+			- A backup gateway you have added on another host, such as an alternative domain, is kept. The
+			  server host and the CDN URL are always set to the environment's own, so add an alternative
+			  server host as a backup gateway and not by changing the server host.
 			- An entry in an older format that points to the environment's game server takes the
 			  environment's human ID as its Id. If an entry with the human ID also exists, neither is
 			  changed and the environment is reported, so you can remove the one you do not need.

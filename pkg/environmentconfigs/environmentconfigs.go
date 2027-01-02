@@ -7,11 +7,11 @@
 // is the one engine with environment configs so far, so the file is merged and written as the Unity editor does.
 //
 // It applies the same changes the Unity editor applies when an environment's config is pasted into its
-// Environment Configs window, with two differences: an entry's own ClientLoggingConfig is kept, and an
-// environment that both an old-format entry and an entry with its human ID point to is left alone instead of
-// becoming a duplicate. Every key it does not own is kept with its value and in its place, including the game's
-// own fields. A changed file is written as the Unity editor writes it, so a file the editor wrote changes only
-// where an entry changed. It never removes an entry.
+// Environment Configs window, with three differences: an entry's own ClientLoggingConfig is kept, so are its
+// backup gateways on other hosts than the environment's, and an environment that both an old-format entry and an
+// entry with its human ID point to is left alone instead of becoming a duplicate. Every key it does not own is
+// kept with its value and in its place, including the game's own fields. A changed file is written as the Unity
+// editor writes it, so a file the editor wrote changes only where an entry changed. It never removes an entry.
 package environmentconfigs
 
 import (
@@ -337,14 +337,15 @@ func (format Format) applyByName(entries []*entry, env Environment) (Change, *en
 }
 
 // setOwned writes the settings a paste from the Portal owns into the entry, and reports whether any changed.
-// An entry's own logging config is kept, so a developer's log level overrides survive.
+// An entry's own logging config is kept, so a developer's log level overrides survive. So are its backup gateways on
+// other hosts.
 func (format Format) setOwned(e *entry, env Environment) bool {
 	updated := false
 	// \todo legacy-sdk-32-33: set the display name unconditionally.
 	if format.displayName {
 		updated = e.set("DisplayName", mustMarshal(env.DisplayName))
 	}
-	updated = e.set("ConnectionEndpointConfig", mustMarshal(format.connectionEndpointConfig(env))) || updated
+	updated = e.set("ConnectionEndpointConfig", mustMarshal(format.connectionEndpointConfig(env, e.mergedBackupGateways(env)))) || updated
 	updated = e.setIfMissing("ClientLoggingConfig", defaultClientLoggingConfig) || updated
 	updated = e.set("ClientGameConfigBuildApiConfig", mustMarshal(format.clientGameConfigBuildAPIConfig(env))) || updated
 	return updated
@@ -359,15 +360,15 @@ type serverGateway struct {
 }
 
 type connectionEndpoint struct {
-	ServerHost             string          `json:"ServerHost"`
-	ServerPort             int             `json:"ServerPort"`
-	ServerPortForWebSocket int             `json:"ServerPortForWebSocket"`
-	EnableTLS              bool            `json:"EnableTls"`
-	CdnBaseURL             string          `json:"CdnBaseUrl"`
-	PublicWebAPIURL        string          `json:"PublicWebApiUrl"`
-	CommitIDCheckRule      string          `json:"CommitIdCheckRule,omitempty"` // \todo legacy-sdk-32-33: Releases 32 and 33 only.
-	BackupGateways         []serverGateway `json:"BackupGateways"`
-	IsOfflineMode          bool            `json:"IsOfflineMode"`
+	ServerHost             string            `json:"ServerHost"`
+	ServerPort             int               `json:"ServerPort"`
+	ServerPortForWebSocket int               `json:"ServerPortForWebSocket"`
+	EnableTLS              bool              `json:"EnableTls"`
+	CdnBaseURL             string            `json:"CdnBaseUrl"`
+	PublicWebAPIURL        string            `json:"PublicWebApiUrl"`
+	CommitIDCheckRule      string            `json:"CommitIdCheckRule,omitempty"` // \todo legacy-sdk-32-33: Releases 32 and 33 only.
+	BackupGateways         []json.RawMessage `json:"BackupGateways"`
+	IsOfflineMode          bool              `json:"IsOfflineMode"`
 }
 
 type oauth2Settings struct {
@@ -396,15 +397,19 @@ var defaultClientLoggingConfig = json.RawMessage(`{"LogLevel":"Debug","LogLevelO
 // What the SDK gives an entry that has no GameConfigMutationDetection.
 var defaultGameConfigMutationDetection = json.RawMessage(`{"Enabled":true,"CheckIntervalSeconds":30.0}`)
 
-func (format Format) connectionEndpointConfig(env Environment) connectionEndpoint {
+// backupGateways returns the gateways to the environment's server ports after the first, which is the primary one.
+func (env Environment) backupGateways() []json.RawMessage {
+	gateways := []json.RawMessage{}
+	for _, port := range env.ServerPorts[1:] {
+		gateways = append(gateways, mustMarshal(serverGateway{ServerHost: env.ServerHost, ServerPort: port}))
+	}
+	return gateways
+}
+
+func (format Format) connectionEndpointConfig(env Environment, backupGateways []json.RawMessage) connectionEndpoint {
 	webSocketPort := 0
 	if len(env.WebSocketPorts) > 0 {
 		webSocketPort = env.WebSocketPorts[0]
-	}
-	// The first port is the primary one. The rest are reached through backup gateways on the same host.
-	backups := []serverGateway{}
-	for _, port := range env.ServerPorts[1:] {
-		backups = append(backups, serverGateway{ServerHost: env.ServerHost, ServerPort: port})
 	}
 	// \todo legacy-sdk-32-33: remove commitIDCheckRule and the connectionEndpoint field it fills.
 	// The editors of Releases 32 and 33 pick these from the environment's type.
@@ -423,7 +428,7 @@ func (format Format) connectionEndpointConfig(env Environment) connectionEndpoin
 		EnableTLS:              env.TLS,
 		CdnBaseURL:             env.CdnBaseURL,
 		PublicWebAPIURL:        env.PublicWebAPIURL,
-		BackupGateways:         backups,
+		BackupGateways:         backupGateways,
 	}
 }
 
@@ -457,8 +462,8 @@ func (format Format) clientGameConfigBuildAPIConfig(env Environment) gameConfigB
 	}
 }
 
-// mustMarshal encodes a value as the Unity editor writes it, without HTML escaping. It is only given strings and
-// the structs above, which always encode.
+// mustMarshal encodes a value as the Unity editor writes it, without HTML escaping. It is only given strings, the
+// structs above and JSON read from the file, which always encode.
 func mustMarshal(value any) json.RawMessage {
 	var buf bytes.Buffer
 	encoder := json.NewEncoder(&buf)
@@ -531,6 +536,38 @@ func (e *entry) serverHost() string {
 	var connection struct{ ServerHost string }
 	_ = json.Unmarshal(e.values["ConnectionEndpointConfig"], &connection)
 	return connection.ServerHost
+}
+
+// mergedBackupGateways returns the entry's backup gateways with the environment's written into them. The gateways on
+// the environment's server host are the CLI's own, and are replaced. A gateway on any other host was added by hand,
+// such as one on an alternative domain, and is kept as it is. The game client tries the gateways in order, so the
+// CLI's own take the places of the ones they replace.
+func (e *entry) mergedBackupGateways(env Environment) []json.RawMessage {
+	var connection connectionEndpoint
+	_ = json.Unmarshal(e.values["ConnectionEndpointConfig"], &connection)
+
+	own := env.backupGateways()
+	merged := []json.RawMessage{}
+	ownEnd := 0
+	// A gateway without a host is on the host of the gateway before it, or on the server host when it is the first.
+	host := env.ServerHost
+	for _, raw := range connection.BackupGateways {
+		var gateway serverGateway
+		_ = json.Unmarshal(raw, &gateway)
+		if gateway.ServerHost != "" {
+			host = gateway.ServerHost
+		}
+		if !strings.EqualFold(host, env.ServerHost) {
+			merged = append(merged, raw)
+			continue
+		}
+		if len(own) > 0 {
+			merged = append(merged, own[0])
+			own = own[1:]
+		}
+		ownEnd = len(merged)
+	}
+	return slices.Insert(merged, ownEnd, own...)
 }
 
 func sameJSON(a, b json.RawMessage) bool {
